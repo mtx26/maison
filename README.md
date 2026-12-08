@@ -112,7 +112,9 @@ Lia's card (`custom:lia-card`) holds the person's conversations, like a chatbot 
 later): a list (websocket `lia/conversations`), a « Nouvelle » button, and every message of the
 open conversation with its blocks (websocket `lia/history`), since Assist's dialog shows none. It
 opens the conversation named by the page's address (`?conversation=<id>`, the link of a
-notification such as Tempo's for a change to confirm), else the last one used. The agent sends
+notification such as Tempo's for a change to confirm), else the last one used. A message still
+being answered stays shown, with its answer when it comes, when the card is recreated on the
+same page (a change of page). The agent sends
 Lia the conversation of the card (an id `lia-…`); Assist's dialog (a new ULID each time) sends
 none and continues the person's last conversation.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline.

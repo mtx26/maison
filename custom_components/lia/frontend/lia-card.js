@@ -6,7 +6,8 @@
 // (« lia- » and hexadecimal: Lia's, never an Assist dialog's); a reply's blocks come with it
 // (speech extra_data.display). The card lists the person's conversations (lia/conversations)
 // and shows every message of the open one (lia/history): when it opens, the conversation named
-// by the page's address (?conversation=, a notification's link), else the last one used.
+// by the page's address (?conversation=, a notification's link), else the last one used (one
+// whose message is still being answered: the page keeps it while the card is recreated).
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
 
@@ -67,19 +68,8 @@ class LiaCard extends HTMLElement {
     this._disableEarlierActions();
     this._list();
     if (waiting) {
-      // Its answer comes to the card that sent it: shown with the conversation once there.
       this._add({ role: "user", text: waiting.text, display: [] });
-      const opened = this._conversationId;
-      waiting.request.then(
-        () => {
-          if (log === this._log && this._conversationId === opened) this._open(opened);
-        },
-        (err) => {
-          if (log !== this._log || this._conversationId !== opened) return;
-          this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
-          this._setBusy(false);
-        },
-      );
+      if (this._answering !== waiting.request) this._answer(conversationId, waiting.request);
       return;
     }
     log.scrollTop = log.scrollHeight;
@@ -129,10 +119,8 @@ class LiaCard extends HTMLElement {
   async send(text) {
     const said = (text || "").trim();
     if (!said || !this._hass || this._card.classList.contains("busy")) return; // one at a time
-    for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
     const conversationId = this._conversationId;
     this._add({ role: "user", text: said, display: [] });
-    this._setBusy(true);
     const request = this._hass.callWS({
       type: "conversation/process",
       text: said,
@@ -140,6 +128,20 @@ class LiaCard extends HTMLElement {
       conversation_id: conversationId,
     });
     pending.set(conversationId, { text: said, request });
+    request
+      .catch(() => {})
+      .finally(() => {
+        if (pending.get(conversationId)?.request === request) pending.delete(conversationId);
+      });
+    await this._answer(conversationId, request);
+  }
+
+  // Shows the answer to a message sent in the conversation, by the card that sent it or by the
+  // one that replaced it on the page (each once).
+  async _answer(conversationId, request) {
+    this._answering = request;
+    for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
+    this._setBusy(true);
     try {
       const result = await request;
       if (conversationId !== this._conversationId) return; // another one opened meanwhile
@@ -151,9 +153,10 @@ class LiaCard extends HTMLElement {
       });
       this._list(); // its title, or its place first
     } catch (err) {
+      if (conversationId !== this._conversationId) return;
       this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
     } finally {
-      pending.delete(conversationId);
+      if (this._answering === request) this._answering = null;
       this._setBusy(false);
     }
   }
