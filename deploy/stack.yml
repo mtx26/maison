@@ -9,9 +9,11 @@
 # Network model (Home Assistant is the only UI):
 #   api      publishes ONE port on the node (TEMPO_API_PORT, default 18000, mode host) for Home
 #            Assistant running with host networking; bearer token required
+#   lia      publishes ONE port on the node (LIA_PORT, default 18001, mode host) for Home
+#            Assistant's Assist agent; bearer token required. Reaches api's /mcp (egress)
 #   backend  internal: api, worker, migrate, postgres, backup
 #   routing  internal: api, worker, rt-relay, routing (MOTIS)
-#   egress   outbound Internet: api (LLM), worker (iCal), rt-relay (Belgian Mobility gateway),
+#   egress   outbound Internet: api (LLM), lia (LLM; reaches api there), worker (iCal), rt-relay (Belgian Mobility gateway),
 #            routing-update (GTFS and OSM downloads), coachbox (IMAP, LLM; reaches api there)
 
 x-hardening: &hardening
@@ -80,6 +82,8 @@ services:
       - tempo_calendar_token
       - {source: tempo_owner_database_url, target: tempo_database_url}
       - tempo_gcp_credentials
+      # Lia's token: only /mcp, where Lia is served the conversation's turn.
+      - tempo_lia_token
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 30s
@@ -142,6 +146,33 @@ services:
     deploy:
       replicas: 1
       resources: {limits: {memory: 512M}}
+
+  lia:
+    <<: *hardening
+    # Lia (this repository, lia/): the conversation of Assist with Gemini; every rule and change
+    # stays in Tempo, reached through its MCP server (http://api:8000/mcp, token tempo_lia_token).
+    image: ${TEMPO_REGISTRY:-ghcr.io/mtx26}/lia:${LIA_VERSION:?set LIA_VERSION}
+    environment:
+      LIA_TEMPO_URL: http://api:8000
+      LIA_VERTEX_PROJECT_ID: ${TEMPO_VERTEX_PROJECT_ID:?set TEMPO_VERTEX_PROJECT_ID}
+    secrets:
+      - lia_ha_token
+      - {source: tempo_lia_token, target: lia_tempo_token}
+      - {source: tempo_gcp_credentials, target: lia_gcp_credentials}
+    # Its SQLite database (history of the conversations, model chosen).
+    volumes: [lia-data:/data, {type: tmpfs, target: /tmp}]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      retries: 3
+    # Home Assistant (host network) calls http://<server IP>:${LIA_PORT:-18001}.
+    ports:
+      - {target: 8000, published: "${LIA_PORT:-18001}", protocol: tcp, mode: host}
+    networks: [egress]
+    deploy:
+      replicas: 1  # one message at a time per thread: a lock in memory
+      resources: {limits: {memory: 512M}}
+      update_config: {order: stop-first, failure_action: rollback}
 
   rt-relay:
     <<: *hardening
@@ -250,6 +281,8 @@ secrets:
   tempo_bmc_partner_key: {external: true}
   tempo_gcp_credentials: {external: true}
   coachbox_imap_password: {external: true}
+  tempo_lia_token: {external: true}
+  lia_ha_token: {external: true}
 
 volumes:
   pgdata: {}
@@ -258,6 +291,7 @@ volumes:
   routing-data: {}
   routing-input: {}
   coachbox-state: {}
+  lia-data: {}
 
 networks:
   backend: {driver: overlay, internal: true}

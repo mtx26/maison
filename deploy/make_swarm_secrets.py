@@ -1,11 +1,13 @@
-"""Prepare the seven Docker secrets of the Swarm stack in deploy/secrets/swarm/ (git-ignored).
+"""Prepare the nine Docker secrets of the Swarm stack in deploy/secrets/swarm/ (git-ignored).
 
 Six are Tempo's; ``coachbox_imap_password`` is the mailbox password of coachbox (formerly
-``tempo_training_imap_password``: rename the file in deploy/secrets/).
+``tempo_training_imap_password``: rename the file in deploy/secrets/); ``tempo_lia_token`` is
+Lia's token at Tempo (mounted in Lia as ``lia_tempo_token``) and ``lia_ha_token`` the token of
+Home Assistant at Lia.
 
 One file per secret, named like the secret: create each in Portainer (Secrets > Add secret,
 paste the file content) or with ``docker secret create <name> <file>``. Generated values
-(database password and URL, API and calendar tokens) are written once and never rotated by
+(database password and URL, API, calendar and Lia tokens) are written once and never rotated by
 a re-run; the user's credentials already validated locally are copied from deploy/secrets/. Prints no value.
 
     python deploy/make_swarm_secrets.py
@@ -43,6 +45,8 @@ def main() -> int:
     )
     write_once("tempo_api_token", secrets.token_urlsafe(32))
     write_once("tempo_calendar_token", secrets.token_urlsafe(32))
+    write_once("tempo_lia_token", secrets.token_urlsafe(32))
+    write_once("lia_ha_token", secrets.token_urlsafe(32))
     missing = []
     for name in COPIED:
         source = SOURCE / name
@@ -54,7 +58,7 @@ def main() -> int:
     if missing:
         print("MISSING (put them in deploy/secrets/ first):", ", ".join(missing))
         return 1
-    print(f"7 secrets ready in {TARGET}")
+    print(f"9 secrets ready in {TARGET}")
     return 0
 
 

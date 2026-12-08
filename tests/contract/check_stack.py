@@ -4,7 +4,7 @@ The stack (``deploy/stack.yml``) passes variables and mounts secrets; each image
 its pydantic settings class. This check runs each image and asks it for its settings, then compares
 them with the stack as Docker reads it (``docker compose config``):
 
-- every variable with the prefix of the service (``TEMPO_``, ``COACHBOX_``) is a field it reads;
+- every variable with the prefix of the service (``TEMPO_``, ``COACHBOX_``, ``LIA_``) is a field it reads;
 - every mounted secret is a file the service reads
   (``/run/secrets/<prefix><field>``, or a field whose default is such a path);
 - every required field has its variable or its secret;
@@ -30,6 +30,7 @@ SETTINGS = {
     "worker": "tempo.worker.__main__:WorkerSettings",
     "migrate": "tempo.db.__main__:MigrationSettings",
     "coachbox": "coachbox.__main__:Settings",
+    "lia": "lia.config:Settings",
 }
 """Service of the stack -> its settings class in its image (``module:Class``)."""
 
