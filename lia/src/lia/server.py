@@ -7,14 +7,17 @@ rules over the whole message. The turn is kept here between calls: ``lia/turn`` 
 each call, with ``lia/calls`` (calls in the model's answer); the call that ends the turn receives
 ``lia/reply``, the response for Home Assistant. The first server (in ``LIA_SERVERS`` order) with
 these tools leads; another one is left out (its tools need its turn). The tools of the other
-servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed something. Tools
-marked ``lia/first`` run before the others of an answer.
+servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed something, and its
+``lia/display`` gives blocks to show beside the text (as the leading server's reply ``display``):
+``{"element", "title", "text", "data", "actions"}``, drawn by the element a service's Home
+Assistant integration defines, else by ``text``. Tools marked ``lia/first`` run before the
+others of an answer.
 """
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import httpx2
@@ -25,6 +28,7 @@ from mcp.types import CallToolResult, RequestParamsMeta
 from lia.loop import Reply, ToolCall
 
 TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
+DISPLAY = "lia/display"
 CONFLICT = "idempotency key already used"
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,15 @@ class Tools:
     """Tools run before the others of an answer (the user's decisions)."""
     leads: bool = False
     """The server serves the turn's own tools (``lia/protocol``)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """A plain call's outcome (``ServerSession.call``)."""
+
+    result: dict[str, Any]
+    changed: bool = False
+    display: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _text(result: CallToolResult) -> str:
@@ -113,17 +126,21 @@ class ServerSession:
             first=frozenset(t.name for t in served if (t.meta or {}).get("lia/first")),
         )
 
-    async def call(self, name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-        """A plain call (a server that does not lead the turn): the outcome the model reads, and
-        whether the server says it changed something."""
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
+        """A plain call (a server that does not lead the turn): the outcome the model reads,
+        whether the server says it changed something, and its blocks to show."""
         try:
             result = await self._client.call_tool(name, arguments)
         except MCPError as exc:
-            return {"ok": False, "error": f"{self._name} : {exc}"}, False
+            return Outcome({"ok": False, "error": f"{self._name} : {exc}"})
         if result.is_error:
-            return {"ok": False, "error": _text(result) or f"erreur de {self._name}"}, False
-        outcome = dict(result.structured_content or {"ok": True, "text": _text(result)})
-        return outcome, bool((result.meta or {}).get(CHANGED))
+            return Outcome({"ok": False, "error": _text(result) or f"erreur de {self._name}"})
+        meta = result.meta or {}
+        return Outcome(
+            dict(result.structured_content or {"ok": True, "text": _text(result)}),
+            changed=bool(meta.get(CHANGED)),
+            display=list(meta.get(DISPLAY) or []),
+        )
 
     async def start(
         self, text: str, conversation_id: str, user_id: str | None, key: str | None, tools: Tools
@@ -180,6 +197,7 @@ class Message:
     def __init__(self, text: str, lead: ServerTurn | None, plain: dict[str, ServerSession]) -> None:
         self._text, self._lead, self._plain = text, lead, plain
         self._changed = False
+        self._display: list[dict[str, Any]] = []
         self.servers: list[str] = [lead.name] if lead is not None else []
         """The servers of the turn: the leading one, then those called."""
 
@@ -194,27 +212,43 @@ class Message:
         if session is not None:
             if session.name not in self.servers:
                 self.servers.append(session.name)
-            outcome, changed = await session.call(call.name, call.arguments)
-            self._changed |= changed
-            return outcome
+            plain = await session.call(call.name, call.arguments)
+            self._changed |= plain.changed
+            self._display += [{**block, "server": session.name} for block in plain.display]
+            return plain.result
         if self._lead is not None:
-            return await self._lead.act(call, calls)
+            outcome = await self._lead.act(call, calls)
+            return self.shown(outcome) if self.ended() else outcome  # the turn's reply
         return {"ok": False, "error": f"opération inconnue : {call.name}"}
 
     async def finish(self, text: str, said: list[str]) -> Reply:
         if self._lead is not None:
-            return await self._lead.finish(text, said)
-        return {"reply": text, "used_llm": True, "changed": self._changed, "status": "completed"}
+            return self.shown(await self._lead.finish(text, said))
+        reply = {"reply": text, "used_llm": True, "changed": self._changed, "status": "completed"}
+        return self.shown(reply)
 
     async def abort(self, reason: str) -> Reply:
         if self._lead is not None:
-            return await self._lead.abort(reason)
-        return {
-            "reply": f"Je n'ai pas pu terminer : {reason}.",
-            "used_llm": True,
-            "changed": self._changed,
-            "status": "interrupted",
-        }
+            return self.shown(await self._lead.abort(reason))
+        return self.shown(
+            {
+                "reply": f"Je n'ai pas pu terminer : {reason}.",
+                "used_llm": True,
+                "changed": self._changed,
+                "status": "interrupted",
+            }
+        )
+
+    def shown(self, reply: Reply) -> Reply:
+        return shown(reply, self.servers, self._display)
+
+
+def shown(reply: Reply, servers: list[str], more: Sequence[dict[str, Any]] = ()) -> Reply:
+    """The reply with the servers of the turn and every block to show, each with its server:
+    the reply's own first (written by the leading server, ``servers[0]``), then ``more``."""
+    own = [{**block, "server": servers[0]} for block in reply.get("display", [])]
+    display = own + list(more)
+    return {**reply, "servers": servers, **({"display": display} if display else {})}
 
 
 def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:

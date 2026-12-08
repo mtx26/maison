@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from lia.app import create_app
 from lia.config import Settings
 from lia.loop import ToolCall
-from lia.server import ServerSession, ServerUnavailableError, Tools
+from lia.server import Outcome, ServerSession, ServerUnavailableError, Tools
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
@@ -39,7 +39,13 @@ class LeadTurn:
         return {"ok": True, "by": "planner"}
 
     async def finish(self, text: str, said: list[str]) -> dict[str, Any]:
-        return {"reply": f"{text} (planner)", "changed": True, "status": "completed"}
+        block = {"element": "planner-preview", "title": "Aperçu", "text": "avant/après"}
+        return {
+            "reply": f"{text} (planner)",
+            "changed": True,
+            "status": "completed",
+            "display": [block],
+        }
 
     async def abort(self, reason: str) -> dict[str, Any]:
         return {"reply": reason, "changed": False, "status": "interrupted"}
@@ -64,9 +70,10 @@ class Plain:
     async def tools(self) -> Tools:
         return Tools("Consigne du coach.", [tool("session"), tool("plan")], frozenset())
 
-    async def call(self, name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    async def call(self, name: str, arguments: dict[str, Any]) -> Outcome:
         self.called.append(name)
-        return {"ok": True, "by": "coach"}, True
+        block = {"element": "coach-session", "title": "Séance", "text": "Mardi 18 h"}
+        return Outcome({"ok": True, "by": "coach"}, changed=True, display=[block])
 
 
 def lia(tmp_path: Path, chat: ScriptedChat, sessions: dict[str, Any]) -> TestClient:
@@ -108,6 +115,10 @@ def test_the_leading_server_and_the_plain_tools_of_the_others(tmp_path: Path) ->
     assert coach.called == ["session"]
     assert reply["reply"] == "C'est fait. (planner)"  # the leading server writes the reply
     assert reply["servers"] == ["planner", "coach"]
+    assert [(b["element"], b["server"]) for b in reply["display"]] == [
+        ("planner-preview", "planner"),  # the leading server's first
+        ("coach-session", "coach"),
+    ]
 
 
 def test_without_a_leading_server_lia_answers(tmp_path: Path) -> None:
@@ -120,6 +131,9 @@ def test_without_a_leading_server_lia_answers(tmp_path: Path) -> None:
         "changed": True,  # the server said so (lia/changed)
         "status": "completed",
         "servers": ["coach"],
+        "display": [
+            {"element": "coach-session", "title": "Séance", "text": "Mardi 18 h", "server": "coach"}
+        ],
     }
 
 
@@ -140,5 +154,6 @@ def test_a_plain_server_s_error_is_read_by_the_model() -> None:
             raise MCPError(-1, "boom")
 
     session = ServerSession("coach", Failing())  # type: ignore[arg-type]
-    outcome, changed = asyncio.run(session.call("session", {}))
-    assert outcome["ok"] is False and "coach" in outcome["error"] and not changed
+    outcome = asyncio.run(session.call("session", {}))
+    assert outcome.result["ok"] is False and "coach" in outcome.result["error"]
+    assert not outcome.changed and outcome.display == []

@@ -36,6 +36,7 @@ from lia.server import (
     Tools,
     connect,
     merge,
+    shown,
 )
 from lia.store import Store, user_scope
 
@@ -158,7 +159,7 @@ def create_app(
                     body.text, SERVER_THREAD, body.user_id, key, lead_tools
                 )
                 if isinstance(started, dict):  # already answered (the history has it)
-                    return {**started, "servers": [leads[0]]}
+                    return shown(started, [leads[0]])
                 lead = started
             if client is None:
                 raise LLMUnavailableError(
@@ -174,7 +175,7 @@ def create_app(
             history = store.history(scope)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
         store.remember(scope, body.text, str(reply["reply"]))
-        return {**reply, "servers": turn.servers}
+        return reply
 
     def models() -> list[str]:
         if listed and time.monotonic() - listed[0][0] < LIST_TTL_SECONDS:

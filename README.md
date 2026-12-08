@@ -44,7 +44,11 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   (`text`, `conversation_id`, `user_id`; header `Idempotency-Key`, relayed to the server that
   leads the turn, which keeps the reply with its effects: same key, same reply; another message,
   409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`. The reply is the server's, with
-  `servers` (the servers of the turn). Gemini unavailable: the reply says so, nothing is changed.
+  `servers` (the servers of the turn) and `display`: blocks to show beside the text, from the
+  servers (the leading server's reply `display`, a plain result's `_meta` `lia/display`), each
+  `{"element", "title", "text", "data", "actions", "server"}`; Lia's card draws a block with the
+  element a service's integration defines (else its `text`), and an action says its words in the
+  conversation. Gemini unavailable: the reply says so, nothing is changed.
   Server unreachable: 503.
 - **A message**: Lia connects to every server of `LIA_SERVERS` and gives the model their
   instructions (one section per server when there are several) and their tools (a tool name
