@@ -25,9 +25,10 @@ CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def user_scope(user_id: str) -> str:
-    """The key of a person's memory: one per Home Assistant user, whatever the Assist window."""
-    return f"user:{user_id}"
+def user_scope(user_id: str | None) -> str:
+    """The key of a person's memory: one per Home Assistant user, whatever the Assist window
+    (``user:`` alone without a user: voice satellites, for example)."""
+    return f"user:{user_id or ''}"
 
 
 class Store:
@@ -79,10 +80,10 @@ class Store:
             )
 
     def import_messages(self, scope: str, rows: Iterable[Mapping[str, str]]) -> int:
-        """Add messages kept elsewhere (Tempo's history, at the switch) to a person's memory:
-        rows ``role``, ``content``, ``created_at`` (ISO 8601 with its offset). Messages past the
-        retention, or already there (same time, role and text), are skipped. Returns the number
-        added."""
+        """Add messages kept elsewhere (another assistant's history, at a switch) to a person's
+        memory: rows ``role``, ``content``, ``created_at`` (ISO 8601 with its offset). Messages
+        past the retention, or already there (same time, role and text), are skipped. Returns
+        the number added."""
         oldest = datetime.now(UTC) - CONVERSATION_RETENTION
         added = 0
         with self._connect() as db:

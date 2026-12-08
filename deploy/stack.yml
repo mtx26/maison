@@ -149,11 +149,12 @@ services:
 
   lia:
     <<: *hardening
-    # Lia (this repository, lia/): the conversation of Assist with Gemini; every rule and change
-    # stays in Tempo, reached through its MCP server (http://api:8000/mcp, token tempo_lia_token).
+    # Lia (this repository, lia/): the conversation of Assist with Gemini, using the services
+    # through their MCP servers (LIA_SERVERS, JSON name -> URL; token of each: lia_<name>_token).
+    # Tempo: http://api:8000/mcp, with Tempo's tempo_lia_token mounted as lia_tempo_token.
     image: ${TEMPO_REGISTRY:-ghcr.io/mtx26}/lia:${LIA_VERSION:?set LIA_VERSION}
     environment:
-      LIA_TEMPO_URL: http://api:8000
+      LIA_SERVERS: '{"tempo": "http://api:8000/mcp"}'
       LIA_VERTEX_PROJECT_ID: ${TEMPO_VERTEX_PROJECT_ID:?set TEMPO_VERTEX_PROJECT_ID}
     secrets:
       - lia_ha_token
@@ -170,7 +171,7 @@ services:
       - {target: 8000, published: "${LIA_PORT:-18001}", protocol: tcp, mode: host}
     networks: [egress]
     deploy:
-      replicas: 1  # one message at a time per thread: a lock in memory
+      replicas: 1  # one message at a time per person: a lock in memory
       resources: {limits: {memory: 512M}}
       update_config: {order: stop-first, failure_action: rollback}
 

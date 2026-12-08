@@ -1,10 +1,11 @@
-"""Conversation agent: Lia in Assist (``POST /v1/conversation``, the contract of Tempo's agent).
+"""Conversation agent: Lia in Assist (``POST /v1/conversation``).
 
-Lia interprets the request with Gemini, Tempo applies it through its business rules, and the
-answer is the real outcome. The Assist conversation id is forwarded so follow-ups ("move it to
-6 pm") keep their context. This agent never invents an answer: it speaks Lia's ``reply`` or a
-generic error message; raw error details and internal URLs are only logged. After a change
-(or a preview), Tempo's entities are refreshed at once (``homeassistant.update_entity``).
+Lia interprets the request with Gemini, the services behind it (their MCP servers) apply it
+through their own rules, and the answer is the real outcome. This agent never invents an answer:
+it speaks Lia's ``reply`` or a generic error message; raw error details and internal URLs are
+only logged. After each reply it fires ``lia_reply`` with the servers of the turn: the
+integration of each service acts on its own (refreshes its entities after a change, for
+example); this agent knows none of them.
 """
 
 from __future__ import annotations
@@ -12,16 +13,14 @@ from __future__ import annotations
 from typing import Literal
 
 from homeassistant.components import conversation
-from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import LiaConfigEntry
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import DOMAIN, LOGGER, TEMPO_DOMAIN
+from .const import DOMAIN, EVENT_REPLY, LOGGER
 
 PARALLEL_UPDATES = 1
 
@@ -50,22 +49,6 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Lia conversation agent."""
     async_add_entities([LiaConversationEntity(entry)])
-
-
-async def refresh_tempo(hass: HomeAssistant) -> None:
-    """Refresh the Tempo integration now: one enabled entity per entry, so its coordinator
-    (shared by all the entities of the entry) refreshes once.
-    """
-    registry = er.async_get(hass)
-    first: dict[str | None, str] = {}
-    for e in registry.entities.values():
-        if e.platform == TEMPO_DOMAIN and e.disabled_by is None:
-            first.setdefault(e.config_entry_id, e.entity_id)
-    entities = list(first.values())
-    if entities:
-        await hass.services.async_call(
-            "homeassistant", "update_entity", {ATTR_ENTITY_ID: entities}, blocking=True
-        )
 
 
 class LiaConversationEntity(conversation.ConversationEntity):
@@ -114,8 +97,10 @@ class LiaConversationEntity(conversation.ConversationEntity):
             return self._error(user_input, chat_log, texts["error"])
 
         summary = str(result.get("reply") or "").strip() or texts["not_understood"]
-        if result.get("changed") or result.get("proposal_id"):
-            await refresh_tempo(self.hass)
+        if result.get("servers"):
+            self.hass.bus.async_fire(
+                EVENT_REPLY, {"servers": list(result["servers"]), "reply": result}
+            )
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
         )

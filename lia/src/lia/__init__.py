@@ -1,4 +1,4 @@
-"""Lia: the home's conversational assistant (Gemini), using Tempo through its MCP server."""
+"""Lia: the home's conversational assistant (Gemini), using services through their MCP servers."""
 
 from importlib.metadata import version
 

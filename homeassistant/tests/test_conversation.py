@@ -1,4 +1,4 @@
-"""Conversation agent tests (Lia mocked): the behaviour of Tempo's agent, through Lia."""
+"""Conversation agent tests (Lia mocked)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ import pytest
 from aiohttp import ServerDisconnectedError
 from homeassistant.components import conversation
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from .conftest import BASE, calls
@@ -35,46 +34,33 @@ async def test_agent_registered(hass: HomeAssistant, init_integration: MockConfi
     assert agent.supported_languages == ["fr", "en"]
 
 
-@pytest.mark.parametrize(
-    ("answer", "refreshed"),
-    [
-        ({"reply": "Prochain départ à 09:10.", "changed": False}, False),
-        ({"reply": "Tâche ajoutée.", "changed": True}, True),
-        ({"reply": "Aperçu à confirmer.", "changed": False, "proposal_id": "p1"}, True),
-    ],
-)
-async def test_the_reply_is_spoken_and_tempo_refreshed_after_a_change(
-    hass: HomeAssistant,
-    aioclient_mock: AiohttpClientMocker,
-    init_integration: MockConfigEntry,
-    answer: dict[str, object],
-    refreshed: bool,
+async def test_the_reply_is_spoken_and_its_servers_told(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:
-    """Lia's reply is spoken; after a change or a preview, Tempo is refreshed at once
-    (``homeassistant.update_entity``) through one enabled entity of each Tempo entry, so that
-    its coordinator refreshes once, as Tempo's agent refreshed it."""
-    tempo = MockConfigEntry(domain="tempo")
-    tempo.add_to_hass(hass)
-    registry = er.async_get(hass)
-    registry.async_get_or_create(
-        "sensor",
-        "tempo",
-        "entry_off",
-        config_entry=tempo,
-        disabled_by=er.RegistryEntryDisabler.USER,
-    )
-    registry.async_get_or_create("sensor", "tempo", "entry_plan_status", config_entry=tempo)
-    registry.async_get_or_create("calendar", "tempo", "entry_calendar", config_entry=tempo)
-    updates = async_mock_service(hass, "homeassistant", "update_entity")
-    aioclient_mock.post(f"{BASE}/v1/conversation", json={"used_llm": True, **answer})
+    """Lia's reply is spoken; ``lia_reply`` names the servers of the turn with the reply, for
+    their integrations (this agent knows none of them)."""
+    events = async_capture_events(hass, "lia_reply")
+    answer = {"reply": "Tâche ajoutée.", "changed": True, "servers": ["planner"]}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
     response = await _converse(hass, "message")
     assert response.response_type is intent.IntentResponseType.ACTION_DONE
-    assert response.speech["plain"]["speech"] == answer["reply"]
+    assert response.speech["plain"]["speech"] == "Tâche ajoutée."
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
     assert sent[2]["text"] == "message" and sent[2]["conversation_id"]
     assert sent[3]["Idempotency-Key"]
-    expected = [["sensor.tempo_entry_plan_status"]] if refreshed else []
-    assert [c.data["entity_id"] for c in updates] == expected
+    assert [e.data for e in events] == [{"servers": ["planner"], "reply": answer}]
+
+
+async def test_a_reply_without_server_fires_nothing(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Gemini unavailable: no server took part, no event."""
+    events = async_capture_events(hass, "lia_reply")
+    aioclient_mock.post(
+        f"{BASE}/v1/conversation", json={"reply": "Indisponible.", "changed": False}
+    )
+    await _converse(hass, "message")
+    assert events == []
 
 
 async def test_a_dropped_connection_is_retried_once_with_the_same_key(
@@ -84,7 +70,7 @@ async def test_a_dropped_connection_is_retried_once_with_the_same_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A connection dropped before the reply is sent again once with the same idempotency key
-    (Lia and Tempo then give back the reply kept with its effects)."""
+    (Lia and the server then give back the reply kept with its effects)."""
     session = async_get_clientsession(hass)
     original = session._request
     sent: list[dict[str, Any]] = []

@@ -6,7 +6,8 @@ them with the stack as Docker reads it (``docker compose config``):
 
 - every variable with the prefix of the service (``TEMPO_``, ``COACHBOX_``, ``LIA_``) is a field it reads;
 - every mounted secret is a file the service reads
-  (``/run/secrets/<prefix><field>``, or a field whose default is such a path);
+  (``/run/secrets/<prefix><field>``, a field whose default is such a path, or for Lia the token
+  ``lia_<name>_token`` of each server of ``LIA_SERVERS``);
 - every required field has its variable or its secret;
 - ``api`` reaches MOTIS (``TEMPO_MOTIS_URL``), optional for its settings.
 
@@ -93,6 +94,15 @@ def check(config: dict, settings: dict[str, dict]) -> list[str]:
         fields = {f"{prefix}{field}".lower() for field in described["fields"]}
         readable = fields | {Path(file).name for file in described["files"]}
         environment = definition.get("environment") or {}
+        if "servers" in described["fields"]:  # Lia: the token of each server, lia_<name>_token
+            servers = json.loads(environment.get(f"{prefix}SERVERS") or "{}")
+            tokens = {f"{prefix.lower()}{name}_token" for name in servers}
+            readable |= tokens
+            mounted_names = {
+                (secret.get("target") or secret["source"]).removeprefix(SECRETS_DIR)
+                for secret in definition.get("secrets") or []
+            }
+            faults += [f"{service}: lacks the secret {t}" for t in sorted(tokens - mounted_names)]
         mounted = []
         for secret in definition.get("secrets") or []:
             # compose writes the short form as /run/secrets/<name> and keeps an explicit target

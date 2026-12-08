@@ -34,39 +34,41 @@ created from files that Git ignores, and the variables of the stack come from `d
 
 ## Lia
 
-Lia holds the conversation with Gemini (Vertex AI) for Home Assistant's Assist; Tempo keeps
-every rule of a turn and serves Lia through its MCP server (`/mcp` with Lia's token, Tempo's
+Lia is the home's conversational assistant: it holds the conversation with Gemini (Vertex AI)
+for Home Assistant's Assist and uses the services of the home through their MCP servers. It
+knows none of them: each service brings its instructions, tools and rules through its MCP
+server, and its own Home Assistant integration. Tempo is the first (its server for Lia: Tempo's
 ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs in Tempo.
 
-- **API for Home Assistant** (port 8000, bearer token `lia_ha_token`), the contract of Tempo's
-  conversation route until now: `POST /v1/conversation` (`text`, `conversation_id`, `user_id`;
-  header `Idempotency-Key`, relayed to Tempo, which keeps the reply with its effects: same key,
-  same reply; another message, 409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`.
-  Gemini unavailable: the reply says so, nothing is changed. Tempo unreachable: 503.
-- **A message**: Lia starts Tempo's turn (`start_turn`), gives the model Tempo's instructions
-  and tools with the prompt Tempo writes, runs each tool call through Tempo with the turn it
-  keeps (`_meta` `lia/turn`), the user's decisions first, and ends the turn with the model's
-  text (`end_turn`) or an interruption (`interrupt_turn`): a budget of 60 s without a new model
-  call, an answer cut or empty. One message at a time per person (a lock in memory: one
-  replica).
+- **API for Home Assistant** (port 8000, bearer token `lia_ha_token`): `POST /v1/conversation`
+  (`text`, `conversation_id`, `user_id`; header `Idempotency-Key`, relayed to the server that
+  leads the turn, which keeps the reply with its effects: same key, same reply; another message,
+  409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`. The reply is the server's, with
+  `servers` (the servers of the turn). Gemini unavailable: the reply says so, nothing is changed.
+  Server unreachable: 503.
+- **A message**: Lia starts the turn at the server that leads it (`start_turn`, a tool marked
+  `lia/protocol`), gives the model the server's instructions and tools with the prompt the server
+  writes, runs each tool call through the server with the turn it keeps (`_meta` `lia/turn`),
+  tools marked `lia/first` first, and ends the turn with the model's text (`end_turn`) or an
+  interruption (`interrupt_turn`): a budget of 60 s without a new model call, an answer cut or
+  empty. One message at a time per person (a lock in memory: one replica).
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
   Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
   person's last 40 messages, each with its answer, are given back to the model; messages older
-  than 30 days are deleted (at start and with each message). At Tempo, the person's turns run in
-  one thread (`lia`), so a change previewed in one window is decided in another. The model chosen.
-  At the switch from Tempo's agent, its history is imported once
-  (`python -m lia.import_history <user id>`, JSON lines on standard input: see the Swarm
-  deployment); the model is chosen again in Lia's options, and a choice is logged, not audited in
-  a database as Tempo did.
-- **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`, `lia_tempo_token` (the
-  value of Tempo's `tempo_lia_token`), `LIA_TEMPO_URL` (`http://api:8000`),
-  `LIA_TEMPO_TIMEOUT_SECONDS` (120), `LIA_LLM_MODEL`, `LIA_VERTEX_PROJECT_ID`,
-  `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
+  than 30 days are deleted (at start and with each message). At the server, the person's turns
+  run in one thread (`lia`), so a change previewed in one window is decided in another. Without
+  a Home Assistant user (a voice satellite), one shared memory, and the server's default user.
+  An earlier history can be imported once (`python -m lia.import_history <user id>`, JSON lines
+  on standard input). The model chosen (logged, not audited).
+- **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
+  `{"name": "MCP endpoint URL"}`, one server for now, with its token in the secret
+  `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL`,
+  `LIA_VERTEX_PROJECT_ID`, `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
 - **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy src tests`, `uv run pytest`. The tests against a real Tempo
   (`tests/test_with_tempo.py`: its package, PostgreSQL, its MCP server over HTTP, the model
-  scripted) run with `LIA_TEST_DATABASE_URL` (a PostgreSQL where a
-  database can be created); skipped otherwise.
+  scripted; the only place Tempo appears, as the first server) run with `LIA_TEST_DATABASE_URL`
+  (a PostgreSQL where a database can be created); skipped otherwise.
 
 ### Home Assistant integration
 
@@ -74,8 +76,9 @@ The integration `lia` (HACS, this repository as a custom repository) adds a conv
 « Lia » to Assist. Its configuration asks Lia's URL and token (`lia_ha_token`); it checks them
 with `GET /v1/llm` and asks the token again when Lia refuses it. Each message goes to
 `POST /v1/conversation` with an idempotency key (one retry on a dropped connection, same key).
-When a reply changed something or holds a proposal, it refreshes the entities of the Tempo
-integration (`homeassistant.update_entity`). The options choose the Gemini model
+After each reply it fires the event `lia_reply` (`servers`: the servers of the turn; `reply`: Lia's
+response): the integration of each service acts on its own, such as Tempo's, which refreshes its
+entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline. Until Lia is in
 production, Tempo's integration keeps its own agent and its model option; both are removed from

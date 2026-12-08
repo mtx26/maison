@@ -66,7 +66,7 @@ class LiaApiClient:
         self, text: str, conversation_id: str | None, *, user_id: str | None = None
     ) -> dict[str, Any]:
         """POST /v1/conversation: natural-language request, real outcome in ``reply``. Sent
-        again once with the same key when the connection drops (Tempo keeps the reply)."""
+        again once with the same key when the connection drops (the server keeps the reply)."""
         payload: dict[str, Any] = {"text": text}
         if conversation_id:
             payload["conversation_id"] = conversation_id[:100]

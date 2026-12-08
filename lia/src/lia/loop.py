@@ -1,11 +1,11 @@
-"""The conversation loop: the model interprets the user's words and chooses tools, Tempo runs
-them and keeps every rule of the turn (Tempo's ARCHITECTURE.md §2, server of Lia).
+"""The conversation loop: the model interprets the user's words and chooses tools, the MCP server
+that leads the turn runs them and keeps every rule of the turn (``server.py``).
 
 The loop only orders the calls and chooses the end: a wall-clock budget (no new model call once
 spent), the user's decisions first in an answer (tools marked ``lia/first``), and the turn ended
-by Tempo with the model's text (``finish``) or an interruption (``abort``). A call can end the
+by the server with the model's text (``finish``) or an interruption (``abort``). A call can end the
 turn itself (a request paused or resumed): its reply is the answer. When the model is
-unavailable (not configured, outage, refusal), the turn is left unfinished: Tempo keeps nothing
+unavailable (not configured, outage, refusal), the turn is left unfinished: the server keeps nothing
 of it, and the caller reports the outage.
 """
 
@@ -57,11 +57,11 @@ class ChatModel(Protocol):
 
 
 Reply = dict[str, Any]
-"""The response of a turn, as Home Assistant reads it (Tempo's ``POST /v1/conversation``)."""
+"""The response of a turn, as Home Assistant reads it (``POST /v1/conversation``)."""
 
 
 class TurnPort(Protocol):
-    """A turn of Tempo, kept between calls (Tempo's MCP server, or in memory in tests)."""
+    """A turn of the server, kept between calls (its MCP server, or in memory in tests)."""
 
     def prompt(self) -> str: ...
 
@@ -91,7 +91,7 @@ def dump_result(result: dict[str, Any]) -> str:
 
 class ToolLoopAssistant:
     """The single conversation loop, whatever the model provider: a wall-clock budget (no new
-    model call once spent), every action through Tempo's turn, honest partial answers."""
+    model call once spent), every action through the server's turn, honest partial answers."""
 
     def __init__(
         self,

@@ -63,3 +63,13 @@ def test_tempo_s_history_is_imported_once(tmp_path: Path) -> None:
         "et demain ?",
         "Rien.",
     ]
+
+
+def test_kept_messages_are_purged_after_30_days(tmp_path: Path) -> None:
+    store = Store(tmp_path / "lia.sqlite3")
+    me = user_scope("me")
+    store.remember(me, "bonjour", "salut")
+    store.purge(datetime.now(UTC) + timedelta(days=29))
+    assert len(store.history(me)) == 2
+    store.purge(datetime.now(UTC) + timedelta(days=31))
+    assert store.history(me) == []

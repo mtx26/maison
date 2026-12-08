@@ -1,21 +1,23 @@
-"""Lia's API without Tempo or Gemini: token, model setting, Gemini not configured."""
+"""Lia's API without an MCP server or Gemini: token, settings, Gemini not configured."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, ClassVar
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from lia.app import create_app
 from lia.config import Settings
-from lia.tempo import TempoSession, Tools
+from lia.server import ServerSession, Tools
 
 HA = "H" * 32
 
 
 class NoTurn:
-    """Tempo's session: a turn that starts and is never driven."""
+    """A server's session: a turn that starts and is never driven."""
 
     started: ClassVar[list[tuple[Any, ...]]] = []
 
@@ -28,15 +30,21 @@ class NoTurn:
 
 
 @asynccontextmanager
-async def fake_tempo(url: str, token: str, timeout: float) -> AsyncIterator[TempoSession]:
+async def fake_server(
+    name: str, url: str, token: str, timeout: float
+) -> AsyncIterator[ServerSession]:
     yield NoTurn()  # type: ignore[misc]
 
 
 def client(tmp_path: Path) -> TestClient:
     settings = Settings(
-        ha_token=HA, tempo_token="T" * 32, data_dir=tmp_path, vertex_project_id=None
+        ha_token=HA,
+        servers={"planner": "http://planner/mcp"},
+        server_tokens={"planner": "T" * 32},
+        data_dir=tmp_path,
+        vertex_project_id=None,
     )
-    return TestClient(create_app(settings, tempo=fake_tempo))
+    return TestClient(create_app(settings, server=fake_server))
 
 
 def test_home_assistant_s_token_only(tmp_path: Path) -> None:
@@ -61,4 +69,12 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     reply = lia.post("/v1/conversation", json={"text": "salut"}, headers=auth).json()
     assert reply["error"] == "llm_unavailable" and not reply["changed"]
     assert "assistant Gemini non configuré" in reply["reply"]
-    assert NoTurn.started[-1] == ("salut", "lia", "tempo", None)  # one thread per person
+    assert NoTurn.started[-1] == ("salut", "lia", None, None)  # one thread per person
+
+
+def test_one_server_with_its_token(tmp_path: Path) -> None:
+    """One MCP server for now (it leads the turn), and its token is required."""
+    with pytest.raises(ValidationError, match="exactly one"):
+        Settings(ha_token=HA, data_dir=tmp_path, servers={}, server_tokens={})
+    with pytest.raises(ValidationError, match="secret lia_planner_token"):
+        Settings(ha_token=HA, data_dir=tmp_path, servers={"planner": "http://planner/mcp"})

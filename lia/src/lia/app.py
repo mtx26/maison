@@ -1,11 +1,11 @@
-"""Lia's API for Home Assistant (bearer token ``lia_ha_token``), same contract as Tempo's
-conversation route until now.
+"""Lia's API for Home Assistant (bearer token ``lia_ha_token``).
 
-- ``POST /v1/conversation``: one message (text or voice through Assist). Tempo runs the turn and
-  keeps its rules; Lia holds the conversation with Gemini (one memory per person, model). An
-  ``Idempotency-Key`` is relayed to Tempo, which keeps the reply with its effects: same key, same
-  reply; another message, 409. When Gemini is unavailable the reply says so and nothing was
-  changed; when Tempo is unreachable, 503.
+- ``POST /v1/conversation``: one message (text or voice through Assist). The MCP server that
+  leads the turn runs it and keeps its rules; Lia holds the conversation with Gemini (one memory
+  per person, model). An ``Idempotency-Key`` is relayed to the server, which keeps the reply with
+  its effects: same key, same reply; another message, 409. When Gemini is unavailable the reply
+  says so and nothing was changed; when the server is unreachable, 503. The reply is the
+  server's, with ``servers``: the servers of the turn (Home Assistant tells their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
   (listed at most once an hour); a choice is probed with a minimal request first.
 """
@@ -27,19 +27,19 @@ from lia import __version__
 from lia.config import Settings
 from lia.gemini import GeminiChat, build_client, list_models
 from lia.loop import ChatModel, LLMUnavailableError, Reply, ToolLoopAssistant
+from lia.server import KeyReusedError, ServerSession, ServerUnavailableError, Tools, connect
 from lia.store import Store, user_scope
-from lia.tempo import KeyReusedError, TempoSession, TempoUnavailableError, Tools, connect
 
 logger = logging.getLogger(__name__)
 LIST_TTL_SECONDS = 3600
 PROBE_TIMEOUT_MS = 20_000
 NAME_LENGTH = 100
-TEMPO_THREAD = "lia"
-"""Lia's thread at Tempo for each person: one memory per person, whatever the Assist window, so a
-change proposed in one window is decided in another (the user's choice of 08/12)."""
-"""Longest conversation and user identifiers (Tempo keeps them with its requests)."""
+"""Longest conversation and user identifiers."""
+SERVER_THREAD = "lia"
+"""Lia's thread at the server for each person: one memory per person, whatever the Assist
+window, so a change proposed in one window is decided in another (the user's choice of 08/12)."""
 
-Connect = Callable[[str, str, float], AbstractAsyncContextManager[TempoSession]]
+Connect = Callable[[str, str, str, float], AbstractAsyncContextManager[ServerSession]]
 
 
 class ConversationIn(BaseModel):
@@ -47,7 +47,8 @@ class ConversationIn(BaseModel):
     text: str = Field(min_length=1)
     # The Assist window: kept in the contract, unused (one memory per person, ``user_id``).
     conversation_id: str = Field(default="default", min_length=1, max_length=NAME_LENGTH)
-    user_id: str = Field(default="tempo", min_length=1, max_length=NAME_LENGTH)
+    # The Home Assistant user; without one, the server's default user.
+    user_id: str | None = Field(default=None, min_length=1, max_length=NAME_LENGTH)
 
 
 class ModelChoice(BaseModel):
@@ -72,11 +73,11 @@ def create_app(
     settings: Settings,
     *,
     gemini: Any | None = None,
-    tempo: Connect = connect,
+    server: Connect = connect,
     chat: Callable[[Any, Tools, str], ChatModel] = GeminiChat,
 ) -> FastAPI:
     """Lia's app; ``gemini`` (a Gen AI client) defaults to the one of ``settings``, ``chat``
-    builds the model of a message (client, Tempo's tools, model name)."""
+    builds the model of a message (client, the server's tools, model name)."""
     app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(settings.data_dir / "lia.sqlite3")
@@ -114,18 +115,19 @@ def create_app(
                 return unavailable(str(exc))
             except KeyReusedError as exc:
                 raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-            except TempoUnavailableError as exc:
-                logger.warning("tempo unavailable: %s", exc)
+            except ServerUnavailableError as exc:
+                logger.warning("server unavailable: %s", exc)
                 raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
         return reply
 
     async def _turn(body: ConversationIn, key: str | None, scope: str) -> Reply:
-        url, token = str(settings.tempo_url).rstrip("/"), settings.tempo_token.get_secret_value()
-        async with tempo(url, token, settings.tempo_timeout_seconds) as session:
+        [(name, url)] = settings.servers.items()
+        token = settings.server_tokens[name].get_secret_value()
+        async with server(name, str(url), token, settings.call_timeout_seconds) as session:
             tools = await session.tools()
-            turn = await session.start(body.text, TEMPO_THREAD, body.user_id, key, tools)
+            turn = await session.start(body.text, SERVER_THREAD, body.user_id, key, tools)
             if isinstance(turn, dict):
-                return turn  # Tempo already answered this key (the history has it)
+                return {**turn, "servers": [name]}  # already answered (the history has it)
             if client is None:
                 raise LLMUnavailableError(
                     "assistant Gemini non configuré (compte de service Vertex AI)"
@@ -134,7 +136,7 @@ def create_app(
             history = store.history(scope)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
         store.remember(scope, body.text, str(reply["reply"]))
-        return reply
+        return {**reply, "servers": [name]}
 
     def models() -> list[str]:
         if listed and time.monotonic() - listed[0][0] < LIST_TTL_SECONDS:

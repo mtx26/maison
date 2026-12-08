@@ -1,8 +1,9 @@
 """Lia's settings: variables ``LIA_*`` and Docker secrets (``/run/secrets/lia_*``)."""
 
 from pathlib import Path
+from typing import Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DOCKER_SECRETS_DIR = Path("/run/secrets")
@@ -18,12 +19,13 @@ class Settings(BaseSettings):
 
     ha_token: SecretStr
     """Token of Home Assistant (secret ``lia_ha_token``): the conversation and the model."""
-    tempo_url: AnyHttpUrl = AnyHttpUrl("http://api:8000")
-    """Tempo's API; Lia uses its MCP server (``/mcp``)."""
-    tempo_token: SecretStr
-    """Lia's token at Tempo (secret ``lia_tempo_token``, Tempo's ``tempo_lia_token``)."""
-    tempo_timeout_seconds: float = 120.0
-    """One call to Tempo; a change re-plans (up to 20 s), a published re-plan at the end too."""
+    servers: dict[str, AnyHttpUrl]
+    """The MCP servers Lia uses, by name (``LIA_SERVERS``, JSON: ``{"name": "http://.../mcp"}``).
+    One for now: it leads the turn (its instructions, tools and turn protocol)."""
+    server_tokens: dict[str, SecretStr] = {}
+    """Lia's token at each server: the secret ``lia_<name>_token`` (read when not given)."""
+    call_timeout_seconds: float = 120.0
+    """One call to a server (a call may compute for a while, such as a re-plan)."""
     data_dir: Path = Path("/data")
     """Lia's SQLite database (history of the conversations, model chosen): a volume."""
 
@@ -33,3 +35,17 @@ class Settings(BaseSettings):
     vertex_region: str = Field(default="global", pattern=r"^[a-z0-9-]{2,40}$")
     vertex_credentials_file: Path = DOCKER_SECRETS_DIR / "lia_gcp_credentials"
     """Service-account JSON key (never in the image or the repository)."""
+
+    @model_validator(mode="after")
+    def _one_server_with_its_token(self) -> Self:
+        if len(self.servers) != 1:
+            raise ValueError("LIA_SERVERS: exactly one MCP server for now (it leads the turn)")
+        for name in self.servers:
+            if not name.isidentifier() or not name.islower():
+                raise ValueError(f"LIA_SERVERS: invalid server name {name!r}")
+            secret = DOCKER_SECRETS_DIR / f"lia_{name}_token"
+            if name not in self.server_tokens and secret.is_file():
+                self.server_tokens[name] = SecretStr(secret.read_text(encoding="utf-8").strip())
+            if name not in self.server_tokens:
+                raise ValueError(f"missing token of server {name!r} (secret lia_{name}_token)")
+        return self

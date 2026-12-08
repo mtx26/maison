@@ -3,7 +3,7 @@
 from typing import Any
 
 from lia.loop import ModelTurn, ToolCall
-from lia.tempo import Tools
+from lia.server import Tools
 
 
 class ScriptedChat:

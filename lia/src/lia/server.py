@@ -1,9 +1,10 @@
-"""Tempo's MCP server for Lia (Tempo's ``api/lia.py``), through the official ``mcp`` client.
+"""An MCP server that leads Lia's turn, through the official ``mcp`` client.
 
-Tempo serves the model's instructions and tools, and the turn's own tools (``_meta``
-``lia/protocol``, never given to the model). The turn is kept here between calls: ``lia/turn``
-goes back with each call, with ``lia/calls`` (calls in the model's answer); the call that ends
-the turn receives ``lia/reply``, the response for Home Assistant.
+The server serves the model's instructions and tools, and the turn's own tools (``_meta``
+``lia/protocol``: ``start_turn``, ``end_turn``, ``interrupt_turn``, never given to the model).
+The turn is kept here between calls: ``lia/turn`` goes back with each call, with ``lia/calls``
+(calls in the model's answer); the call that ends the turn receives ``lia/reply``, the response
+for Home Assistant. Tools marked ``lia/first`` run before the others of an answer.
 """
 
 from collections.abc import AsyncIterator
@@ -22,8 +23,8 @@ TURN, CALLS, REPLY = "lia/turn", "lia/calls", "lia/reply"
 CONFLICT = "idempotency key already used"
 
 
-class TempoUnavailableError(RuntimeError):
-    """Tempo could not be reached or failed: nothing of the turn is kept by Tempo."""
+class ServerUnavailableError(RuntimeError):
+    """The server could not be reached or failed: it keeps nothing of the turn."""
 
 
 class KeyReusedError(RuntimeError):
@@ -32,7 +33,7 @@ class KeyReusedError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Tools:
-    """What the model receives: Tempo's instructions and tools, in Tempo's order."""
+    """What the model receives: the server's instructions and tools, in its order."""
 
     instructions: str
     tools: list[dict[str, Any]]
@@ -44,11 +45,13 @@ def _text(result: CallToolResult) -> str:
     return " ".join(getattr(part, "text", "") for part in result.content).strip()
 
 
-class TempoTurn:
-    """A turn of Tempo kept by Lia (``loop.TurnPort``)."""
+class ServerTurn:
+    """A turn of the server kept by Lia (``loop.TurnPort``)."""
 
-    def __init__(self, client: Client, prompt: str, turn: Any, served: frozenset[str]) -> None:
-        self._client, self._prompt, self._turn = client, prompt, turn
+    def __init__(
+        self, name: str, client: Client, prompt: str, turn: Any, served: frozenset[str]
+    ) -> None:
+        self._name, self._client, self._prompt, self._turn = name, client, prompt, turn
         self._served = served
         self._reply: Reply | None = None
 
@@ -59,7 +62,7 @@ class TempoTurn:
         return self._reply is not None
 
     async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
-        if call.name not in self._served:  # never the turn's own tools: as Tempo's catalogue
+        if call.name not in self._served:  # never the turn's own tools
             return {"ok": False, "error": f"opération inconnue : {call.name}"}
         return await self._call(call.name, call.arguments, calls)
 
@@ -74,9 +77,7 @@ class TempoTurn:
         result = await self._client.call_tool(name, arguments, meta=meta)
         if result.is_error:  # the turn itself was refused (never an outcome of the model)
             detail = _text(result)
-            if CONFLICT in detail:
-                raise KeyReusedError(detail)
-            raise TempoUnavailableError(detail or "erreur de Tempo")
+            raise _refused(self._name, detail)
         more = result.meta or {}
         if REPLY in more:
             self._reply = dict(more[REPLY])
@@ -85,11 +86,11 @@ class TempoTurn:
         return dict(result.structured_content or {})
 
 
-class TempoSession:
-    """One connection to Tempo's MCP server, for one message."""
+class ServerSession:
+    """One connection to the server, for one message."""
 
-    def __init__(self, client: Client) -> None:
-        self._client = client
+    def __init__(self, name: str, client: Client) -> None:
+        self._name, self._client = name, client
 
     async def tools(self) -> Tools:
         listed = (await self._client.list_tools()).tools
@@ -104,47 +105,48 @@ class TempoSession:
         )
 
     async def start(
-        self, text: str, conversation_id: str, user_id: str, key: str | None, tools: Tools
-    ) -> TempoTurn | Reply:
-        """The turn of the message, or the reply Tempo already gave for ``key``."""
-        arguments: dict[str, Any] = {
-            "text": text,
-            "conversation_id": conversation_id,
-            "user_id": user_id,
-        }
+        self, text: str, conversation_id: str, user_id: str | None, key: str | None, tools: Tools
+    ) -> ServerTurn | Reply:
+        """The turn of the message, or the reply the server already gave for ``key``."""
+        arguments: dict[str, Any] = {"text": text, "conversation_id": conversation_id}
+        if user_id is not None:  # else the server's own default user
+            arguments["user_id"] = user_id
         if key is not None:
             arguments["idempotency_key"] = key
         result = await self._client.call_tool("start_turn", arguments)
         if result.is_error:
-            detail = _text(result)
-            if CONFLICT in detail:
-                raise KeyReusedError(detail)
-            raise TempoUnavailableError(detail or "erreur de Tempo")
+            raise _refused(self._name, _text(result))
         more = result.meta or {}
         if REPLY in more:
             return dict(more[REPLY])
         prompt = str((result.structured_content or {}).get("prompt", ""))
         served = frozenset(tool["name"] for tool in tools.tools)
-        return TempoTurn(self._client, prompt, more[TURN], served)
+        return ServerTurn(self._name, self._client, prompt, more[TURN], served)
+
+
+def _refused(name: str, detail: str) -> RuntimeError:
+    if CONFLICT in detail:
+        return KeyReusedError(detail)
+    return ServerUnavailableError(detail or f"erreur de {name}")
 
 
 @asynccontextmanager
-async def connect(url: str, token: str, timeout: float) -> AsyncIterator[TempoSession]:
-    """A session with Tempo's MCP server at ``url`` (its ``/mcp``), with Lia's token."""
+async def connect(name: str, url: str, token: str, timeout: float) -> AsyncIterator[ServerSession]:
+    """A session with the MCP server ``name`` at ``url`` (its MCP endpoint), with its token."""
     http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
     try:
-        async with Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client:
-            yield TempoSession(client)
+        async with Client(streamable_http_client(url, http_client=http)) as client:
+            yield ServerSession(name, client)
     except BaseExceptionGroup as group:  # the client's task group wraps what the body raised
-        raise _single(group) from None
+        raise _single(name, group) from None
     except (httpx2.HTTPError, OSError) as exc:
-        raise TempoUnavailableError(f"Tempo injoignable ({type(exc).__name__})") from exc
+        raise ServerUnavailableError(f"{name} injoignable ({type(exc).__name__})") from exc
 
 
-def _single(error: BaseException) -> BaseException:
+def _single(name: str, error: BaseException) -> BaseException:
     """The one error inside nested groups (``error`` itself when there are several)."""
     while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
         error = error.exceptions[0]
     if isinstance(error, httpx2.HTTPError | OSError | MCPError):
-        return TempoUnavailableError(f"Tempo injoignable ({type(error).__name__})")
+        return ServerUnavailableError(f"{name} injoignable ({type(error).__name__})")
     return error

@@ -2,7 +2,7 @@
 
 ``build_client``: Google Gen AI SDK on Vertex AI, service-account credentials, billed by the
 Google Cloud project; ``None`` when Vertex AI is not configured (the conversation then reports
-that Gemini is unavailable). The instructions and tools are Tempo's (``tempo.Tools``)."""
+that Gemini is unavailable). The instructions and tools are the server's (``server.Tools``)."""
 
 import json
 import logging
@@ -14,7 +14,7 @@ import httpx2
 
 from lia.config import Settings
 from lia.loop import LLMUnavailableError, ModelTurn, ToolCall, dump_result
-from lia.tempo import Tools
+from lia.server import Tools
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ class GeminiConversation:
 
 
 class GeminiChat:
-    """The model of one message: Tempo's instructions and tools, the model chosen."""
+    """The model of one message: the server's instructions and tools, the model chosen."""
 
     def __init__(self, client: Any, tools: Tools, model: str) -> None:
         from google.genai import types
@@ -136,7 +136,7 @@ class GeminiChat:
         self._types = types
         self._model = model
         self._instructions = tools.instructions
-        # In Tempo's order: every request starts with the same instructions and tools, which
+        # In the server's order: every request starts with the same instructions and tools, which
         # Gemini's implicit context cache reuses.
         self._tools = [
             types.Tool(

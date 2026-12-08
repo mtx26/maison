@@ -1,9 +1,9 @@
 """Lia integration for Home Assistant: the home's conversational assistant in Assist.
 
-Lia (the ``lia`` service of the maison repository) holds the conversation with Gemini and
-changes Tempo through Tempo's MCP server. This integration only provides the Assist agent and
-the choice of the Gemini model; Tempo's own integration keeps its calendar, sensors and
-notifications, refreshed after a change made through Lia.
+Lia (the ``lia`` service of the maison repository) holds the conversation with Gemini and uses
+the services of the home through their MCP servers. This integration provides the Assist agent
+and the choice of the Gemini model; each service keeps its own integration (entities, display)
+and listens to the ``lia_reply`` event.
 """
 
 from __future__ import annotations

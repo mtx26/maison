@@ -95,7 +95,11 @@ def tempo(database: str) -> Iterator[str]:
 
 def lia(tempo: str, tmp_path: Path, chat: ScriptedChat) -> TestClient:
     settings = Settings(
-        ha_token=HA, tempo_url=tempo, tempo_token=LIA, data_dir=tmp_path, llm_model="gemini-x"
+        ha_token=HA,
+        servers={"tempo": f"{tempo}/mcp"},
+        server_tokens={"tempo": LIA},
+        data_dir=tmp_path,
+        llm_model="gemini-x",
     )
     app = create_app(settings, gemini=object(), chat=chat)
     return TestClient(app, headers={"Authorization": f"Bearer {HA}"})
@@ -138,6 +142,7 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     # Another Assist window (a new conversation id): one memory per person, at Lia and at Tempo.
     done = say(client, "oui", conversation_id="another-window")
     assert done["status"] == "completed" and done["changed"], done
+    assert done["servers"] == ["tempo"]  # Home Assistant tells the integrations of these
     assert "campus" in places(tempo)
     history, prompt = chat.opened[-1]
     assert prompt.endswith(" oui") and preview["proposal_id"] in prompt
@@ -192,7 +197,11 @@ def test_the_turn_s_own_tools_are_unknown_to_the_model(tempo: str, tmp_path: Pat
 
 def test_a_token_refused_by_tempo_is_503(tempo: str, tmp_path: Path) -> None:
     settings = Settings(
-        ha_token=HA, tempo_url=tempo, tempo_token="W" * 34, data_dir=tmp_path, llm_model="gemini-x"
+        ha_token=HA,
+        servers={"tempo": f"{tempo}/mcp"},
+        server_tokens={"tempo": "W" * 34},
+        data_dir=tmp_path,
+        llm_model="gemini-x",
     )
     app = create_app(settings, gemini=object(), chat=ScriptedChat(says("jamais")))
     client = TestClient(app, headers={"Authorization": f"Bearer {HA}"})

@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   stack:
+    # On a lia-v* tag, after Lia's image is published (the check runs it); elsewhere at once.
+    needs: lia-image
+    if: ${{ !cancelled() && needs.lia-image.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
