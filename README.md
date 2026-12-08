@@ -47,13 +47,17 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   and tools with the prompt Tempo writes, runs each tool call through Tempo with the turn it
   keeps (`_meta` `lia/turn`), the user's decisions first, and ends the turn with the model's
   text (`end_turn`) or an interruption (`interrupt_turn`): a budget of 60 s without a new model
-  call, an answer cut or empty. One message at a time per thread (a lock in memory: one
+  call, an answer cut or empty. One message at a time per person (a lock in memory: one
   replica).
-- **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): the last 12 messages of 24 h of
-  each thread, given back to the model, deleted after 7 days (at start and with each message);
-  the model chosen. At the switch from Tempo's agent: the history kept by Tempo and the model
-  chosen in Tempo are not carried over (choose the model again in Lia's options); a choice of
-  model is logged, not audited in a database as Tempo did.
+- **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
+  Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
+  person's last 40 messages, each with its answer, are given back to the model; messages older
+  than 30 days are deleted (at start and with each message). At Tempo, the person's turns run in
+  one thread (`lia`), so a change previewed in one window is decided in another. The model chosen.
+  At the switch from Tempo's agent, its history is imported once
+  (`python -m lia.import_history <user id>`, JSON lines on standard input: see the Swarm
+  deployment); the model is chosen again in Lia's options, and a choice is logged, not audited in
+  a database as Tempo did.
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`, `lia_tempo_token` (the
   value of Tempo's `tempo_lia_token`), `LIA_TEMPO_URL` (`http://api:8000`),
   `LIA_TEMPO_TIMEOUT_SECONDS` (120), `LIA_LLM_MODEL`, `LIA_VERTEX_PROJECT_ID`,
@@ -75,9 +79,7 @@ integration (`homeassistant.update_entity`). The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline. Until Lia is in
 production, Tempo's integration keeps its own agent and its model option; both are removed from
-Tempo once Lia has replaced it (step E7 of the migration). HACS: the repository has no licence
-yet, so the CI skips HACS's licence check (as the topics check: installed as a custom
-repository).
+Tempo once Lia has replaced it (step E7 of the migration).
 Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,
 `uv run ruff check . ../custom_components/lia`, `uv run mypy`, `uv run pytest`.
 

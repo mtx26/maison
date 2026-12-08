@@ -1,19 +1,17 @@
-"""Lia's state in SQLite (one replica, a volume): the recent messages of each conversation thread
-and the Gemini model chosen in Home Assistant."""
+"""Lia's state in SQLite (one replica, a volume): the messages of each person (one memory per
+person, whatever the Assist window) and the Gemini model chosen in Home Assistant."""
 
-import hashlib
-import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-HISTORY_TURNS = 12
-HISTORY_WINDOW = timedelta(hours=24)
-"""Recent messages within one user's Assist conversation, given back to the model."""
-CONVERSATION_RETENTION = timedelta(days=7)
-"""Messages older than this are deleted."""
+HISTORY_MESSAGES = 40
+"""The person's last messages (each with its answer) given back to the model; the user's choice
+of 08/12 (option A), like a chatbot."""
+CONVERSATION_RETENTION = timedelta(days=30)
+"""Messages older than this are deleted (the user's choice of 08/12)."""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS message (
@@ -27,9 +25,9 @@ CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def thread_scope(user_id: str, conversation_id: str) -> str:
-    """A stable, unambiguous key of a conversation thread."""
-    return "scope:" + hashlib.sha256(json.dumps([user_id, conversation_id]).encode()).hexdigest()
+def user_scope(user_id: str) -> str:
+    """The key of a person's memory: one per Home Assistant user, whatever the Assist window."""
+    return f"user:{user_id}"
 
 
 class Store:
@@ -45,12 +43,13 @@ class Store:
         with closing(sqlite3.connect(self._path)) as db, db:
             yield db
 
-    def history(self, scope: str, now: datetime) -> list[dict[str, str]]:
+    def history(self, scope: str) -> list[dict[str, str]]:
+        """The last ``HISTORY_MESSAGES`` messages of the person, each with its answer."""
         with self._connect() as db:
             rows = db.execute(
-                "SELECT role, content FROM message WHERE scope = ? AND created_at >= ? "
+                "SELECT role, content FROM message WHERE scope = ? "
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (scope, (now - HISTORY_WINDOW).isoformat(), HISTORY_TURNS),
+                (scope, 2 * HISTORY_MESSAGES),
             ).fetchall()
         turns = [{"role": role, "content": content} for role, content in reversed(rows)]
         while turns and turns[0]["role"] != "user":
@@ -78,6 +77,31 @@ class Store:
                 "DELETE FROM message WHERE created_at < ?",
                 ((now - CONVERSATION_RETENTION).isoformat(),),
             )
+
+    def import_messages(self, scope: str, rows: Iterable[Mapping[str, str]]) -> int:
+        """Add messages kept elsewhere (Tempo's history, at the switch) to a person's memory:
+        rows ``role``, ``content``, ``created_at`` (ISO 8601 with its offset). Messages past the
+        retention, or already there (same time, role and text), are skipped. Returns the number
+        added."""
+        oldest = datetime.now(UTC) - CONVERSATION_RETENTION
+        added = 0
+        with self._connect() as db:
+            for row in rows:
+                at = datetime.fromisoformat(row["created_at"]).astimezone(UTC)
+                values = (scope, row["role"], row["content"], at.isoformat())
+                known = db.execute(
+                    "SELECT 1 FROM message WHERE scope = ? AND role = ? AND content = ? "
+                    "AND created_at = ?",
+                    values,
+                ).fetchone()
+                if at >= oldest and known is None:
+                    db.execute(
+                        "INSERT INTO message (scope, role, content, created_at) "
+                        "VALUES (?, ?, ?, ?)",
+                        values,
+                    )
+                    added += 1
+        return added
 
     def model(self) -> str | None:
         with self._connect() as db:

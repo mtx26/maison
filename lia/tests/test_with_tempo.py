@@ -109,8 +109,11 @@ def places(tempo: str) -> list[str]:
     return sorted(place["id"] for place in listed)
 
 
-def say(client: TestClient, text: str, **headers: str) -> dict[str, Any]:
-    answer = client.post("/v1/conversation", json={"text": text}, headers=headers)
+def say(
+    client: TestClient, text: str, conversation_id: str = "default", **headers: str
+) -> dict[str, Any]:
+    body = {"text": text, "conversation_id": conversation_id}
+    answer = client.post("/v1/conversation", json=body, headers=headers)
     assert answer.status_code == 200, answer.text
     return dict(answer.json())
 
@@ -132,7 +135,8 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
         calls(("decide_proposal", {"proposal_id": preview["proposal_id"], "approve": True})),
         says("C'est fait."),
     ]
-    done = say(client, "oui")
+    # Another Assist window (a new conversation id): one memory per person, at Lia and at Tempo.
+    done = say(client, "oui", conversation_id="another-window")
     assert done["status"] == "completed" and done["changed"], done
     assert "campus" in places(tempo)
     history, prompt = chat.opened[-1]

@@ -2,7 +2,7 @@
 conversation route until now.
 
 - ``POST /v1/conversation``: one message (text or voice through Assist). Tempo runs the turn and
-  keeps its rules; Lia holds the conversation with Gemini (history, model). An
+  keeps its rules; Lia holds the conversation with Gemini (one memory per person, model). An
   ``Idempotency-Key`` is relayed to Tempo, which keeps the reply with its effects: same key, same
   reply; another message, 409. When Gemini is unavailable the reply says so and nothing was
   changed; when Tempo is unreachable, 503.
@@ -17,7 +17,6 @@ import time
 from collections import defaultdict
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -28,13 +27,16 @@ from lia import __version__
 from lia.config import Settings
 from lia.gemini import GeminiChat, build_client, list_models
 from lia.loop import ChatModel, LLMUnavailableError, Reply, ToolLoopAssistant
-from lia.store import Store, thread_scope
+from lia.store import Store, user_scope
 from lia.tempo import KeyReusedError, TempoSession, TempoUnavailableError, Tools, connect
 
 logger = logging.getLogger(__name__)
 LIST_TTL_SECONDS = 3600
 PROBE_TIMEOUT_MS = 20_000
 NAME_LENGTH = 100
+TEMPO_THREAD = "lia"
+"""Lia's thread at Tempo for each person: one memory per person, whatever the Assist window, so a
+change proposed in one window is decided in another (the user's choice of 08/12)."""
 """Longest conversation and user identifiers (Tempo keeps them with its requests)."""
 
 Connect = Callable[[str, str, float], AbstractAsyncContextManager[TempoSession]]
@@ -43,6 +45,7 @@ Connect = Callable[[str, str, float], AbstractAsyncContextManager[TempoSession]]
 class ConversationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)
+    # The Assist window: kept in the contract, unused (one memory per person, ``user_id``).
     conversation_id: str = Field(default="default", min_length=1, max_length=NAME_LENGTH)
     user_id: str = Field(default="tempo", min_length=1, max_length=NAME_LENGTH)
 
@@ -102,8 +105,8 @@ def create_app(
     async def conversation(
         body: ConversationIn, idempotency_key: Annotated[str | None, Header()] = None
     ) -> Reply:
-        scope = thread_scope(body.user_id, body.conversation_id)
-        async with locks[scope]:  # one message at a time in a thread
+        scope = user_scope(body.user_id)
+        async with locks[scope]:  # one message at a time per person
             try:
                 reply = await _turn(body, idempotency_key or None, scope)
             except LLMUnavailableError as exc:
@@ -120,7 +123,7 @@ def create_app(
         url, token = str(settings.tempo_url).rstrip("/"), settings.tempo_token.get_secret_value()
         async with tempo(url, token, settings.tempo_timeout_seconds) as session:
             tools = await session.tools()
-            turn = await session.start(body.text, body.conversation_id, body.user_id, key, tools)
+            turn = await session.start(body.text, TEMPO_THREAD, body.user_id, key, tools)
             if isinstance(turn, dict):
                 return turn  # Tempo already answered this key (the history has it)
             if client is None:
@@ -128,7 +131,7 @@ def create_app(
                     "assistant Gemini non configuré (compte de service Vertex AI)"
                 )
             model = chat(client, tools, store.model() or settings.llm_model)
-            history = store.history(scope, datetime.now(UTC))
+            history = store.history(scope)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
         store.remember(scope, body.text, str(reply["reply"]))
         return reply

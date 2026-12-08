@@ -61,4 +61,4 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     reply = lia.post("/v1/conversation", json={"text": "salut"}, headers=auth).json()
     assert reply["error"] == "llm_unavailable" and not reply["changed"]
     assert "assistant Gemini non configuré" in reply["reply"]
-    assert NoTurn.started[-1] == ("salut", "default", "tempo", None)
+    assert NoTurn.started[-1] == ("salut", "lia", "tempo", None)  # one thread per person
