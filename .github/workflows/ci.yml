@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stack as Docker Swarm reads it
+        run: set -a; . deploy/.env.example; set +a; docker stack config -c deploy/stack.yml > /dev/null
+      - name: Stack against the settings of the images (versions of deploy/.env.example)
+        run: python3 tests/contract/check_stack.py
+      - name: Scripts parse
+        run: |
+          sh -n deploy/push_secrets.sh
+          sh -n deploy/backup/restore_drill.sh
+          python3 -m py_compile deploy/make_swarm_secrets.py tests/contract/check_stack.py
