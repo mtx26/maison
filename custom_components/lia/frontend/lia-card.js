@@ -25,6 +25,7 @@ class LiaCard extends HTMLElement {
     this._config = { title: "Lia", ...config, agent_id: config.agent_id || DEFAULT_AGENT };
     this._opened = false;
     this._conversationId = null;
+    this._answering = new Set(); // the requests this card shows the answer of
     this._elements = [];
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._build();
@@ -69,7 +70,7 @@ class LiaCard extends HTMLElement {
     this._list();
     if (waiting) {
       this._add({ role: "user", text: waiting.text, display: [] });
-      if (this._answering !== waiting.request) this._answer(conversationId, waiting.request);
+      if (!this._answering.has(waiting.request)) this._answer(conversationId, waiting.request);
       return;
     }
     log.scrollTop = log.scrollHeight;
@@ -139,7 +140,7 @@ class LiaCard extends HTMLElement {
   // Shows the answer to a message sent in the conversation, by the card that sent it or by the
   // one that replaced it on the page (each once).
   async _answer(conversationId, request) {
-    this._answering = request;
+    this._answering.add(request);
     for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
     this._setBusy(true);
     try {
@@ -156,7 +157,7 @@ class LiaCard extends HTMLElement {
       if (conversationId !== this._conversationId) return;
       this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
     } finally {
-      if (this._answering === request) this._answering = null;
+      this._answering.delete(request);
       this._setBusy(false);
     }
   }
