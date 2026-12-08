@@ -48,7 +48,10 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   call, an answer cut or empty. One message at a time per thread (a lock in memory: one
   replica).
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): the last 12 messages of 24 h of
-  each thread, given back to the model, deleted after 7 days; the model chosen.
+  each thread, given back to the model, deleted after 7 days (at start and with each message);
+  the model chosen. At the switch from Tempo's agent: the history kept by Tempo and the model
+  chosen in Tempo are not carried over (choose the model again in Lia's options); a choice of
+  model is logged, not audited in a database as Tempo did.
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`, `lia_tempo_token` (the
   value of Tempo's `tempo_lia_token`), `LIA_TEMPO_URL` (`http://api:8000`),
   `LIA_TEMPO_TIMEOUT_SECONDS` (120), `LIA_LLM_MODEL`, `LIA_VERTEX_PROJECT_ID`,

@@ -41,7 +41,8 @@ class MemoryTurn:
 
 def run(chat: ScriptedChat, turn: MemoryTurn, **options: Any) -> dict[str, Any]:
     history = [{"role": "user", "content": "avant"}, {"role": "assistant", "content": "ok"}]
-    return asyncio.run(ToolLoopAssistant(chat, **options).reply(turn, history))
+    loop = ToolLoopAssistant(chat, first=frozenset({"decide_proposal"}), **options)
+    return asyncio.run(loop.reply(turn, history))
 
 
 def test_decisions_first_then_the_answer_ends_the_turn() -> None:

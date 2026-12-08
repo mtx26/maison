@@ -37,6 +37,7 @@ class Store:
         self._path = path
         with self._connect() as db:
             db.executescript(SCHEMA)
+        self.purge(datetime.now(UTC))
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -67,6 +68,12 @@ class Store:
                     (scope, "assistant", answered, now.isoformat()),
                 ],
             )
+
+        self.purge(now)
+
+    def purge(self, now: datetime) -> None:
+        """Delete the messages past their retention (at start and with each message)."""
+        with self._connect() as db:
             db.execute(
                 "DELETE FROM message WHERE created_at < ?",
                 ((now - CONVERSATION_RETENTION).isoformat(),),

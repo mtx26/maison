@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx2
-from mcp import Client
+from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, RequestParamsMeta
 
@@ -47,8 +47,9 @@ def _text(result: CallToolResult) -> str:
 class TempoTurn:
     """A turn of Tempo kept by Lia (``loop.TurnPort``)."""
 
-    def __init__(self, client: Client, prompt: str, turn: Any) -> None:
+    def __init__(self, client: Client, prompt: str, turn: Any, served: frozenset[str]) -> None:
         self._client, self._prompt, self._turn = client, prompt, turn
+        self._served = served
         self._reply: Reply | None = None
 
     def prompt(self) -> str:
@@ -58,6 +59,8 @@ class TempoTurn:
         return self._reply is not None
 
     async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+        if call.name not in self._served:  # never the turn's own tools: as Tempo's catalogue
+            return {"ok": False, "error": f"opération inconnue : {call.name}"}
         return await self._call(call.name, call.arguments, calls)
 
     async def finish(self, text: str, said: list[str]) -> Reply:
@@ -70,7 +73,10 @@ class TempoTurn:
         meta = cast(RequestParamsMeta, {TURN: self._turn, CALLS: calls})
         result = await self._client.call_tool(name, arguments, meta=meta)
         if result.is_error:  # the turn itself was refused (never an outcome of the model)
-            raise TempoUnavailableError(_text(result) or "erreur de Tempo")
+            detail = _text(result)
+            if CONFLICT in detail:
+                raise KeyReusedError(detail)
+            raise TempoUnavailableError(detail or "erreur de Tempo")
         more = result.meta or {}
         if REPLY in more:
             self._reply = dict(more[REPLY])
@@ -98,7 +104,7 @@ class TempoSession:
         )
 
     async def start(
-        self, text: str, conversation_id: str, user_id: str, key: str | None
+        self, text: str, conversation_id: str, user_id: str, key: str | None, tools: Tools
     ) -> TempoTurn | Reply:
         """The turn of the message, or the reply Tempo already gave for ``key``."""
         arguments: dict[str, Any] = {
@@ -118,7 +124,8 @@ class TempoSession:
         if REPLY in more:
             return dict(more[REPLY])
         prompt = str((result.structured_content or {}).get("prompt", ""))
-        return TempoTurn(self._client, prompt, more[TURN])
+        served = frozenset(tool["name"] for tool in tools.tools)
+        return TempoTurn(self._client, prompt, more[TURN], served)
 
 
 @asynccontextmanager
@@ -138,6 +145,6 @@ def _single(error: BaseException) -> BaseException:
     """The one error inside nested groups (``error`` itself when there are several)."""
     while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
         error = error.exceptions[0]
-    if isinstance(error, httpx2.HTTPError | OSError):
+    if isinstance(error, httpx2.HTTPError | OSError | MCPError):
         return TempoUnavailableError(f"Tempo injoignable ({type(error).__name__})")
     return error

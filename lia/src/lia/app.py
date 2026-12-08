@@ -74,7 +74,7 @@ def create_app(
 ) -> FastAPI:
     """Lia's app; ``gemini`` (a Gen AI client) defaults to the one of ``settings``, ``chat``
     builds the model of a message (client, Tempo's tools, model name)."""
-    app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     store = Store(settings.data_dir / "lia.sqlite3")
     client = gemini if gemini is not None else build_client(settings)
@@ -119,14 +119,14 @@ def create_app(
     async def _turn(body: ConversationIn, key: str | None, scope: str) -> Reply:
         url, token = str(settings.tempo_url).rstrip("/"), settings.tempo_token.get_secret_value()
         async with tempo(url, token, settings.tempo_timeout_seconds) as session:
-            turn = await session.start(body.text, body.conversation_id, body.user_id, key)
+            tools = await session.tools()
+            turn = await session.start(body.text, body.conversation_id, body.user_id, key, tools)
             if isinstance(turn, dict):
                 return turn  # Tempo already answered this key (the history has it)
             if client is None:
                 raise LLMUnavailableError(
                     "assistant Gemini non configuré (compte de service Vertex AI)"
                 )
-            tools = await session.tools()
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope, datetime.now(UTC))
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)

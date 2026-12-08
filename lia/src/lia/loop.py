@@ -97,7 +97,7 @@ class ToolLoopAssistant:
         self,
         chat: ChatModel,
         *,
-        first: frozenset[str] = frozenset({"decide_proposal"}),
+        first: frozenset[str],
         budget_seconds: float = CONVERSATION_BUDGET_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:

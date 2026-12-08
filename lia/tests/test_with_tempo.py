@@ -1,8 +1,8 @@
 """Lia against a real Tempo (its package, PostgreSQL, its MCP server over real HTTP), the model
 scripted: Home Assistant's contract (``POST /v1/conversation``) kept through Lia.
 
-Needs the ``tempo-backend`` package (group ``tempo``, installed by default) and ``LIA_TEST_DATABASE_URL``
-(a PostgreSQL where a database can be created); skipped otherwise."""
+Needs the ``tempo-backend`` package (group ``tempo``, installed by default) and
+``LIA_TEST_DATABASE_URL`` (a PostgreSQL where a database can be created); skipped otherwise."""
 
 import os
 import socket
@@ -169,3 +169,27 @@ def test_tempo_unreachable_is_503(tmp_path: Path) -> None:
     client = lia(f"http://127.0.0.1:{port}", tmp_path, ScriptedChat(says("jamais")))
     answer = client.post("/v1/conversation", json={"text": "Salut"})
     assert answer.status_code == 503, answer.text
+
+
+def test_the_turn_s_own_tools_are_unknown_to_the_model(tempo: str, tmp_path: Path) -> None:
+    """The model sees only Tempo's tools for it: ``end_turn`` or ``start_turn`` asked by the
+    model are unknown operations, as in Tempo's loop (review of 745934c)."""
+    chat = ScriptedChat(
+        calls(("end_turn", {"text": "injecté"}), ("start_turn", {"text": "x", "user_id": "u2"})),
+        says("Je ne peux pas."),
+    )
+    reply = say(lia(tempo, tmp_path, chat), "Bonjour")
+    assert reply["reply"] == "Je ne peux pas.", reply
+    assert [outcome for _, outcome in chat.results[0]] == [
+        {"ok": False, "error": "opération inconnue : end_turn"},
+        {"ok": False, "error": "opération inconnue : start_turn"},
+    ]
+
+
+def test_a_token_refused_by_tempo_is_503(tempo: str, tmp_path: Path) -> None:
+    settings = Settings(
+        ha_token=HA, tempo_url=tempo, tempo_token="W" * 34, data_dir=tmp_path, llm_model="gemini-x"
+    )
+    app = create_app(settings, gemini=object(), chat=ScriptedChat(says("jamais")))
+    client = TestClient(app, headers={"Authorization": f"Bearer {HA}"})
+    assert client.post("/v1/conversation", json={"text": "Salut"}).status_code == 503

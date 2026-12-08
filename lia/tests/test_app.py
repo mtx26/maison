@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from lia.app import create_app
 from lia.config import Settings
-from lia.tempo import TempoSession
+from lia.tempo import TempoSession, Tools
 
 HA = "H" * 32
 
@@ -19,8 +19,11 @@ class NoTurn:
 
     started: ClassVar[list[tuple[Any, ...]]] = []
 
+    async def tools(self) -> Tools:
+        return Tools("", [], frozenset())
+
     async def start(self, *given: Any) -> object:
-        self.started.append(given)
+        self.started.append(given[:4])
         return object()
 
 
