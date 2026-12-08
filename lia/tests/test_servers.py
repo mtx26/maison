@@ -12,7 +12,7 @@ from mcp import MCPError
 from lia.app import create_app
 from lia.config import Settings
 from lia.loop import ToolCall
-from lia.server import Outcome, ServerSession, ServerUnavailableError, Tools, merge
+from lia.server import IDENTITY, Outcome, ServerSession, ServerUnavailableError, Tools, merge
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
@@ -108,7 +108,7 @@ def test_the_leading_server_and_the_plain_tools_of_the_others(tmp_path: Path) ->
     assert chat.tools is not None
     assert [t["name"] for t in chat.tools.tools] == ["plan", "session"]  # "plan" once: planner's
     assert chat.tools.instructions == (
-        "## planner\nConsigne du planificateur.\n\n## coach\nConsigne du coach.\n\n"
+        f"{IDENTITY}\n\n## planner\nConsigne du planificateur.\n\n## coach\nConsigne du coach.\n\n"
         "Services injoignables pour ce message : away. Dis-le si la demande en dépend."
     )
     assert chat.opened[-1][1] == "[planner] Ajoute une séance"
@@ -159,9 +159,10 @@ def test_a_plain_server_s_error_is_read_by_the_model() -> None:
 
 
 def test_one_server_s_instructions_and_tools_are_given_as_they_are() -> None:
-    """One server (Tempo alone): the model reads exactly what it serves."""
+    """One server (Tempo alone): the model reads what it serves, after Lia's identity."""
     alone = Tools("Consigne.", [tool("plan"), tool("free")], frozenset({"free"}), leads=True)
-    assert merge({"planner": alone}, []) == Tools(alone.instructions, alone.tools, alone.first)
+    merged = merge({"planner": alone}, [])
+    assert merged == Tools(f"{IDENTITY}\n\nConsigne.", alone.tools, alone.first)
 
 
 def test_a_tool_left_out_by_a_name_collision_is_not_run_first() -> None:

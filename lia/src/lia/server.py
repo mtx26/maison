@@ -254,11 +254,19 @@ def shown(reply: Reply, servers: list[str], more: Sequence[dict[str, Any]] = ())
     return {**reply, "servers": servers, **({"display": display} if display else {})}
 
 
+IDENTITY = (
+    "Tu es Lia, l'assistant de la maison. Tu aides la personne avec les services ci-dessous, par "
+    "leurs outils ; leurs consignes s'appliquent à ces services. Présente-toi comme Lia."
+)
+"""Who the model is: Lia, whatever the services (each describes itself, not the assistant)."""
+
+
 def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
-    """What the model receives from all the servers: their instructions (one server: as it is),
+    """What the model receives: Lia's identity, then from all the servers their instructions
+    (one server: as it is),
     their tools (a name already served by an earlier server is left out), and the servers that
     could not be reached for this message."""
-    parts = (
+    parts = [IDENTITY] + (
         [t.instructions for t in tools.values()]
         if len(tools) == 1
         else [f"## {name}\n{t.instructions}" for name, t in tools.items()]
