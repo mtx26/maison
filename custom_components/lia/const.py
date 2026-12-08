@@ -20,3 +20,6 @@ LLM_PROBE_SECONDS: Final = 40
 CONVERSATION_TIMEOUT_SECONDS: Final = 150
 """Lia stops starting model calls after 60 s; a long last call to a server and the final answer
 still fit: the user hears the real outcome."""
+
+CARD_URL: Final = "/lia_static/lia-card.js"
+"""Lia's card (custom:lia-card), loaded on every dashboard page."""
