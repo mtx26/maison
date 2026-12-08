@@ -10,6 +10,10 @@
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
 
+// Messages sent and not answered yet, by conversation (Lia keeps a message with its answer):
+// they outlive the card, which a page change recreates, while the page stays open.
+const pending = new Map();
+
 function newConversation() {
   const bytes = crypto.getRandomValues(new Uint8Array(16)); // also without HTTPS
   return `lia-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -39,7 +43,9 @@ class LiaCard extends HTMLElement {
   // there is none yet.
   async _open(conversationId) {
     const log = this._log;
+    conversationId = conversationId || [...pending.keys()].pop() || null; // the last one used
     this._conversationId = conversationId;
+    const waiting = pending.get(conversationId); // taken first: its answer may come meanwhile
     this._setBusy(true); // nothing is sent before the conversation is shown
     const history = await this._hass.callWS(
       conversationId
@@ -59,9 +65,25 @@ class LiaCard extends HTMLElement {
       ),
     );
     this._disableEarlierActions();
+    this._list();
+    if (waiting) {
+      // Its answer comes to the card that sent it: shown with the conversation once there.
+      this._add({ role: "user", text: waiting.text, display: [] });
+      const opened = this._conversationId;
+      waiting.request.then(
+        () => {
+          if (log === this._log && this._conversationId === opened) this._open(opened);
+        },
+        (err) => {
+          if (log !== this._log || this._conversationId !== opened) return;
+          this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
+          this._setBusy(false);
+        },
+      );
+      return;
+    }
     log.scrollTop = log.scrollHeight;
     this._setBusy(false);
-    this._list();
   }
 
   async _list() {
@@ -111,13 +133,15 @@ class LiaCard extends HTMLElement {
     const conversationId = this._conversationId;
     this._add({ role: "user", text: said, display: [] });
     this._setBusy(true);
+    const request = this._hass.callWS({
+      type: "conversation/process",
+      text: said,
+      agent_id: this._config.agent_id,
+      conversation_id: conversationId,
+    });
+    pending.set(conversationId, { text: said, request });
     try {
-      const result = await this._hass.callWS({
-        type: "conversation/process",
-        text: said,
-        agent_id: this._config.agent_id,
-        conversation_id: conversationId,
-      });
+      const result = await request;
       if (conversationId !== this._conversationId) return; // another one opened meanwhile
       const plain = result.response?.speech?.plain || {};
       this._add({
@@ -129,6 +153,7 @@ class LiaCard extends HTMLElement {
     } catch (err) {
       this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
     } finally {
+      pending.delete(conversationId);
       this._setBusy(false);
     }
   }
