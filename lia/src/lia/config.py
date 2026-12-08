@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     """Lia's SQLite database (history of the conversations, model chosen): a volume."""
 
-    llm_model: str = Field(default="gemini-3.5-flash-lite", pattern=r"^[a-z0-9][a-z0-9.-]{2,60}$")
+    llm_model: str = Field(default="gemini-3.5-flash", pattern=r"^[a-z0-9][a-z0-9.-]{2,60}$")
     """Gemini model available in the project, until one is chosen in Home Assistant."""
     vertex_project_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     vertex_region: str = Field(default="global", pattern=r"^[a-z0-9-]{2,40}$")

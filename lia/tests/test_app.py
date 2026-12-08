@@ -65,7 +65,7 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     assert lia.get("/v1/llm", headers=auth).json() == {
         "enabled": False,
         "model": None,
-        "default": "gemini-3.5-flash-lite",
+        "default": "gemini-3.5-flash",
         "models": [],
     }
     assert lia.put("/v1/llm", json={"model": None}, headers=auth).status_code == 409

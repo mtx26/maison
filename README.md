@@ -89,7 +89,8 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   audited).
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
   `{"name": "MCP endpoint URL"}`, in order, each with its token in the secret
-  `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL`,
+  `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL` (default
+  `gemini-3.5-flash`, chosen by the model bench of 08/12),
   `LIA_VERTEX_PROJECT_ID`, `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
 - **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy src tests`, `uv run pytest`. The tests against a real Tempo
