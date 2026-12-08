@@ -38,7 +38,7 @@ def test_messages_are_forgotten_after_30_days(tmp_path: Path) -> None:
     assert [m["content"] for m in store.history(me)] == ["récent", "oui"]
 
 
-def test_tempo_s_history_is_imported_once(tmp_path: Path) -> None:
+def test_an_earlier_history_is_imported_once(tmp_path: Path) -> None:
     store = Store(tmp_path / "lia.sqlite3")
     me = user_scope("me")
     now = datetime.now(UTC)

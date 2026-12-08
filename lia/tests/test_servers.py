@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from mcp import MCPError
 
 from lia.app import create_app
 from lia.config import Settings
 from lia.loop import ToolCall
-from lia.server import Outcome, ServerSession, ServerUnavailableError, Tools
+from lia.server import Outcome, ServerSession, ServerUnavailableError, Tools, merge
 from tests.scripted import ScriptedChat, calls, says
 
 HA = "H" * 32
@@ -149,11 +150,35 @@ def test_a_plain_server_s_error_is_read_by_the_model() -> None:
         name = "coach"
 
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-            from mcp import MCPError
-
             raise MCPError(-1, "boom")
 
     session = ServerSession("coach", Failing())  # type: ignore[arg-type]
     outcome = asyncio.run(session.call("session", {}))
     assert outcome.result["ok"] is False and "coach" in outcome.result["error"]
     assert not outcome.changed and outcome.display == []
+
+
+def test_one_server_s_instructions_and_tools_are_given_as_they_are() -> None:
+    """One server (Tempo alone): the model reads exactly what it serves."""
+    alone = Tools("Consigne.", [tool("plan"), tool("free")], frozenset({"free"}), leads=True)
+    assert merge({"planner": alone}, []) == Tools(alone.instructions, alone.tools, alone.first)
+
+
+def test_a_tool_left_out_by_a_name_collision_is_not_run_first() -> None:
+    planner = Tools("P.", [tool("plan")], frozenset())
+    coach = Tools("C.", [tool("plan"), tool("session")], frozenset({"plan", "session"}))
+    merged = merge({"planner": planner, "coach": coach}, [])
+    assert [t["name"] for t in merged.tools] == ["plan", "session"]
+    assert merged.first == frozenset({"session"})  # "plan" is the planner's, not run first
+
+
+def test_a_server_whose_tools_cannot_be_listed_is_skipped(tmp_path: Path) -> None:
+    class Unlisted(Plain):
+        async def tools(self) -> Tools:
+            raise MCPError(-1, "boom")
+
+    chat = ScriptedChat(says("Je ne peux pas joindre le coach."))
+    reply = say(lia(tmp_path, chat, {"planner": Lead(), "coach": Unlisted()}), "Ma séance ?")
+    assert chat.tools is not None
+    assert "Services injoignables pour ce message : coach, away." in chat.tools.instructions
+    assert reply["servers"] == ["planner"]

@@ -21,6 +21,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from mcp import MCPError
 from pydantic import BaseModel, ConfigDict, Field
 
 from lia import __version__
@@ -142,7 +143,7 @@ def create_app(
                         server(name, str(url), token, timeout)
                     )
                     sessions[name] = (session, await session.tools())
-                except ServerUnavailableError as exc:
+                except (ServerUnavailableError, MCPError) as exc:  # its tools could not be listed
                     logger.warning("server %s unavailable: %s", name, exc)
                     unreachable.append(name)
             if not sessions:

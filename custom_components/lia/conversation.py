@@ -99,7 +99,9 @@ class LiaConversationEntity(conversation.ConversationEntity):
         summary = str(result.get("reply") or "").strip() or texts["not_understood"]
         if result.get("servers"):
             self.hass.bus.async_fire(
-                EVENT_REPLY, {"servers": list(result["servers"]), "reply": result}
+                EVENT_REPLY,
+                {"servers": list(result["servers"]), "reply": result},
+                context=user_input.context,
             )
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)

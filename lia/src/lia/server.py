@@ -267,6 +267,7 @@ def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
             + ". Dis-le si la demande en dépend."
         )
     seen: set[str] = set()
+    first: set[str] = set()
     merged: list[dict[str, Any]] = []
     for name, server_tools in tools.items():
         for tool in server_tools.tools:
@@ -277,5 +278,8 @@ def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
                 continue
             seen.add(tool["name"])
             merged.append(tool)
-    first = frozenset().union(*(t.first for t in tools.values())) if tools else frozenset()
-    return Tools(instructions="\n\n".join(p for p in parts if p), tools=merged, first=first)
+            if tool["name"] in server_tools.first:
+                first.add(tool["name"])
+    return Tools(
+        instructions="\n\n".join(p for p in parts if p), tools=merged, first=frozenset(first)
+    )

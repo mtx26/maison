@@ -72,7 +72,7 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     assert NoTurn.started[-1] == ("salut", "lia", None, None)  # one thread per person
 
 
-def test_one_server_with_its_token(tmp_path: Path) -> None:
+def test_servers_each_with_its_token(tmp_path: Path) -> None:
     """At least one MCP server, each with its token."""
     with pytest.raises(ValidationError, match="at least one"):
         Settings(ha_token=HA, data_dir=tmp_path, servers={}, server_tokens={})

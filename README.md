@@ -62,6 +62,11 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   model's text). Tools marked `lia/first` run first; a budget of 60 s without a new model call,
   an answer cut or empty, ends the turn. One message at a time per person (a lock in memory: one
   replica).
+  Limits with several servers (not met while Tempo is the only one): `changed` is the leading
+  server's (a plain call's change is in it only without a leading server); a failure after a
+  plain call says nothing was changed although the plain server may have changed something; a
+  network failure of any server during the message ends the whole message (503); servers are
+  connected one after another, each within `LIA_CALL_TIMEOUT_SECONDS`; plain calls carry no user.
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
   Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
   person's last 40 messages, each with its answer, are given back to the model; messages older
@@ -69,7 +74,7 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   run in one thread (`lia`), so a change previewed in one window is decided in another. Without
   a Home Assistant user (a voice satellite), one shared memory, and the server's default user.
   An earlier history can be imported once (`python -m lia.import_history <user id>`, JSON lines
-  on standard input). The model chosen (logged, not audited).
+  on standard input; `""` for the shared memory). The model chosen (logged, not audited).
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
   `{"name": "MCP endpoint URL"}`, in order, each with its token in the secret
   `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL`,
@@ -90,7 +95,15 @@ After each reply it fires the event `lia_reply` (`servers`: the servers of the t
 response): the integration of each service acts on its own, such as Tempo's, which refreshes its
 entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
-To use it, choose « Lia » as the conversation agent of the Assist pipeline. Until Lia is in
+To use it, choose « Lia » as the conversation agent of the Assist pipeline.
+
+The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`):
+add a card of type `custom:lia-card` (options `title` and `agent_id`, by default
+`conversation.lia_assistant`). It holds the conversation with Lia's agent (`conversation/process`)
+and shows the replies of Lia from elsewhere too (`lia_reply`). Each display block of a reply is
+drawn by the element its service's integration defines (`element`, such as Tempo's
+`tempo-plan-preview`), else as its title and text; its actions are buttons that say their words
+(`say`) in the conversation. Until Lia is in
 production, Tempo's integration keeps its own agent and its model option; both are removed from
 Tempo once Lia has replaced it (step E7 of the migration).
 Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,
