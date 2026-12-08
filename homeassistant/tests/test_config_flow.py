@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -103,3 +104,16 @@ async def test_options_without_gemini(
     aioclient_mock.get(f"{BASE}/v1/llm", json={**LLM_STATE, "enabled": False, "models": []})
     result = await hass.config_entries.options.async_init(init_integration.entry_id)
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "llm_disabled"
+
+
+async def test_options_of_an_entry_that_did_not_load(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    """Lia unreachable at start: the entry retries, and its options say so (no crash)."""
+    aioclient_mock.get(f"{BASE}/v1/llm", status=503)
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "cannot_connect"

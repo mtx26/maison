@@ -53,9 +53,15 @@ async def async_setup_entry(
 
 
 async def refresh_tempo(hass: HomeAssistant) -> None:
-    """Refresh the entities of the Tempo integration now (its coordinator, once)."""
+    """Refresh the Tempo integration now: one enabled entity per entry, so its coordinator
+    (shared by all the entities of the entry) refreshes once.
+    """
     registry = er.async_get(hass)
-    entities = [e.entity_id for e in registry.entities.values() if e.platform == TEMPO_DOMAIN]
+    first: dict[str | None, str] = {}
+    for e in registry.entities.values():
+        if e.platform == TEMPO_DOMAIN and e.disabled_by is None:
+            first.setdefault(e.config_entry_id, e.entity_id)
+    entities = list(first.values())
     if entities:
         await hass.services.async_call(
             "homeassistant", "update_entity", {ATTR_ENTITY_ID: entities}, blocking=True

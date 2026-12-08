@@ -127,7 +127,14 @@ class LiaOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the model among those of the Vertex AI project."""
-        client: LiaApiClient = self.config_entry.runtime_data
+        entry = self.config_entry
+        # An entry that did not load (Lia unreachable, token refused) has no client yet.
+        client: LiaApiClient = getattr(entry, "runtime_data", None) or client_for(
+            self.hass,
+            entry.data[CONF_URL],
+            entry.data[CONF_API_TOKEN],
+            entry.data.get(CONF_VERIFY_SSL, True),
+        )
         try:
             state = await client.llm()
         except LiaError as err:

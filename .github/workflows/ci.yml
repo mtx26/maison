@@ -67,7 +67,8 @@ jobs:
         with:
           category: integration
           # Installed as a HACS custom repository: no GitHub topics, no default-store check.
-          ignore: "topics"
+          # No licence chosen yet for this repository (the owner's decision): check skipped until then.
+          ignore: "topics license"
 
   integration:
     name: Lia integration (lint, types, tests)

@@ -73,13 +73,18 @@ with `GET /v1/llm` and asks the token again when Lia refuses it. Each message go
 When a reply changed something or holds a proposal, it refreshes the entities of the Tempo
 integration (`homeassistant.update_entity`). The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
+To use it, choose « Lia » as the conversation agent of the Assist pipeline. Until Lia is in
+production, Tempo's integration keeps its own agent and its model option; both are removed from
+Tempo once Lia has replaced it (step E7 of the migration). HACS: the repository has no licence
+yet, so the CI skips HACS's licence check (as the topics check: installed as a custom
+repository).
 Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,
 `uv run ruff check . ../custom_components/lia`, `uv run mypy`, `uv run pytest`.
 
 ## Checks
 
-The CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks, on each push and pull
-request, with the versions of `deploy/.env.example`:
+The CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks, on each push to `main`,
+pull request and manual run, with the versions of `deploy/.env.example`:
 
 - `docker stack config`: the stack as Docker Swarm reads it;
 - `tests/contract/check_stack.py`: it runs each image (`tempo-backend`, `coachbox`) without
