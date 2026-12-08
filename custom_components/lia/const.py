@@ -23,3 +23,5 @@ still fit: the user hears the real outcome."""
 
 CARD_URL: Final = "/lia_static/lia-card.js"
 """Lia's card (custom:lia-card), loaded on every dashboard page."""
+CONVERSATION_PREFIX: Final = "lia-"
+"""The ids of Lia's conversations, as its card makes them; Assist's dialog uses ULIDs."""

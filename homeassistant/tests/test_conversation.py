@@ -46,7 +46,8 @@ async def test_the_reply_is_spoken_and_its_servers_told(
     assert response.response_type is intent.IntentResponseType.ACTION_DONE
     assert response.speech["plain"]["speech"] == "Tâche ajoutée."
     sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
-    assert sent[2]["text"] == "message" and sent[2]["conversation_id"]
+    # Assist's dialog (a ULID): no conversation, Lia continues the person's last one.
+    assert sent[2] == {"text": "message"}
     assert sent[3]["Idempotency-Key"]
     assert [e.data for e in events] == [{"servers": ["planner"], "reply": answer}]
 
@@ -152,3 +153,16 @@ async def test_error_details_not_spoken(
     assert response.response_type is intent.IntentResponseType.ERROR
     assert "lia:8000" not in speech and "422" not in speech and "boom" not in speech
     assert "boom" in caplog.text
+
+
+async def test_the_conversation_of_lia_s_card_is_sent(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """Lia's card names its conversation (``lia-``): Lia answers in it."""
+    aioclient_mock.post(f"{BASE}/v1/conversation", json={"reply": "Oui."})
+    result = await conversation.async_converse(
+        hass, "message", "lia-0a1b", Context(), language="fr", agent_id=AGENT
+    )
+    assert result.conversation_id == "lia-0a1b"
+    sent = calls(aioclient_mock, "POST", "/v1/conversation")[-1]
+    assert sent[2] == {"text": "message", "conversation_id": "lia-0a1b"}

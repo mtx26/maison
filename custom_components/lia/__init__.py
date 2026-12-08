@@ -41,20 +41,38 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
     )
     add_extra_js_url(hass, CARD_URL)
+    async_register_command(hass, ws_conversations)
     async_register_command(hass, ws_history)
     return True
 
 
-@websocket_command({vol.Required("type"): "lia/history"})
+def _client(hass: HomeAssistant) -> LiaApiClient:
+    entry: LiaConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    return entry.runtime_data
+
+
+@websocket_command({vol.Required("type"): "lia/conversations"})
+@async_response
+async def ws_conversations(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The connected person's conversations with Lia, the last one used first (the card's
+    list)."""
+    conversations = await _client(hass).conversations(connection.user.id)
+    connection.send_result(msg["id"], {"conversations": conversations})
+
+
+@websocket_command(
+    {vol.Required("type"): "lia/history", vol.Optional("conversation_id"): cv.string}
+)
 @async_response
 async def ws_history(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The messages of the connected person that Lia remembers: what the card shows when it
-    opens (Assist's dialog shows none)."""
-    entry: LiaConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
-    messages = await entry.runtime_data.history(connection.user.id)
-    connection.send_result(msg["id"], {"messages": messages})
+    """Every message of one of the connected person's conversations (their last one without
+    ``conversation_id``): what the card shows when it opens it (Assist's dialog shows none)."""
+    history = await _client(hass).history(connection.user.id, msg.get("conversation_id"))
+    connection.send_result(msg["id"], history)
 
 
 def client_for(hass: HomeAssistant, url: str, token: str, verify_ssl: bool) -> LiaApiClient:

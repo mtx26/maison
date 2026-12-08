@@ -20,7 +20,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import LiaConfigEntry
 from .api import LiaApiClient, LiaAuthError, LiaError
-from .const import DOMAIN, EVENT_REPLY, LOGGER
+from .const import CONVERSATION_PREFIX, DOMAIN, EVENT_REPLY, LOGGER
 
 PARALLEL_UPDATES = 1
 
@@ -36,6 +36,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "error": "Lia ne peut pas répondre pour le moment. Réessayez plus tard.",
     },
 }
+
+
+def lia_conversation(conversation_id: str) -> str | None:
+    """The Lia conversation of an Assist chat: the one Lia's card names (``lia-``); none for
+    Assist's dialog (a new ULID each time it opens), which continues the person's last
+    conversation."""
+    return conversation_id if conversation_id.startswith(CONVERSATION_PREFIX) else None
 
 
 def _messages(language: str | None) -> dict[str, str]:
@@ -85,7 +92,7 @@ class LiaConversationEntity(conversation.ConversationEntity):
         try:
             result = await self._client.conversation(
                 user_input.text,
-                chat_log.conversation_id,
+                lia_conversation(chat_log.conversation_id),
                 user_id=user_input.context.user_id,
             )
         except LiaAuthError:

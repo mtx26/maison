@@ -43,8 +43,10 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
 - **API for Home Assistant** (port 8000, bearer token `lia_ha_token`): `POST /v1/conversation`
   (`text`, `conversation_id`, `user_id`; header `Idempotency-Key`, relayed to the server that
   leads the turn, which keeps the reply with its effects: same key, same reply; another message,
-  409), `GET` / `PUT /v1/llm` (Gemini model), `GET /v1/history?user_id=` (the person's
-  messages Lia remembers, shown by Lia's card), `GET /health`. The reply is the server's, with
+  409), `GET` / `PUT /v1/llm` (Gemini model), `GET /v1/conversations?user_id=` (the person's
+  conversations, the last one used first: `id`, `title`, `updated_at`),
+  `GET /v1/history?user_id=&conversation_id=` (every message of one, a reply with its `display`;
+  the person's last one without `conversation_id`), `GET /health`. The reply is the server's, with
   `servers` (the servers of the turn) and `display`: blocks to show beside the text, from the
   servers (the leading server's reply `display`, a plain result's `_meta` `lia/display`), each
   `{"element", "title", "text", "data", "actions", "server"}`; Lia's card draws a block with the
@@ -69,14 +71,22 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   something; a network failure of any server during the message ends the whole message (503);
   servers are connected one after another, each within `LIA_CALL_TIMEOUT_SECONDS`; plain calls
   carry no user.
-- **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
-  Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
-  person's last 40 messages, each with its answer, are given back to the model; messages older
-  than 30 days are deleted (at start and with each message). At the server, the person's turns
-  run in one thread (`lia`), so a change previewed in one window is decided in another. Without
-  a Home Assistant user (a voice satellite), one shared memory, and the server's default user.
-  An earlier history can be imported once (`python -m lia.import_history <user id>`, JSON lines
-  on standard input; `""` for the shared memory). The model chosen (logged, not audited).
+- **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): the conversations of each person
+  (Home Assistant user), like a chatbot (the owner's requests of 08/12): several per person, each
+  named after its first message and kept with its messages (a reply with its blocks). A message
+  names its conversation (`conversation_id`, `lia-` and hexadecimal, made by Lia's card); without
+  one (Assist's dialog, voice), it continues the person's last conversation (none yet: a new
+  one). The last 40 messages of the conversation, each with its answer, are given back to the
+  model; messages older than 30 days are deleted (at start and with each message), a
+  conversation with its last one. The conversation is also the thread at the server: a request
+  waiting for an answer is answered in the conversation where it was asked, not in another (the
+  owner's choice of 08/12). Without a Home Assistant user (a voice satellite), one shared set of
+  conversations, and the server's default user. Lia 0.1.3 turns the single memory of each person
+  kept before into their first conversation (at start, once; a request then waiting at Tempo, in
+  the former thread `lia`, is no longer answerable: ask it again). An earlier history can be
+  imported once into the person's last conversation (`python -m lia.import_history <user id>`,
+  JSON lines on standard input; `""` for the shared memory). The model chosen (logged, not
+  audited).
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
   `{"name": "MCP endpoint URL"}`, in order, each with its token in the secret
   `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL`,
@@ -97,9 +107,13 @@ After each reply it fires the event `lia_reply` (`servers`: the servers of the t
 response): the integration of each service acts on its own, such as Tempo's, which refreshes its
 entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
-Lia's card (`custom:lia-card`) opens with the person's earlier messages that Lia remembers
-(websocket `lia/history`, `GET /v1/history`; Lia 0.1.2 or later), since Assist's dialog shows none:
-a change proposed earlier can be answered there in context.
+Lia's card (`custom:lia-card`) holds the person's conversations, like a chatbot (Lia 0.1.3 or
+later): a list (websocket `lia/conversations`), a « Nouvelle » button, and every message of the
+open conversation with its blocks (websocket `lia/history`), since Assist's dialog shows none. It
+opens the conversation named by the page's address (`?conversation=<id>`, the link of a
+notification such as Tempo's for a change to confirm), else the last one used. The agent sends
+Lia the conversation of the card (an id `lia-…`); Assist's dialog (a new ULID each time) sends
+none and continues the person's last conversation.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline.
 Its versions are the `vX.Y.Z` releases of this repository (the CI publishes one for each
 `vX.Y.Z` tag equal to the `version` of `custom_components/lia/manifest.json`): HACS shows and
@@ -112,8 +126,7 @@ visual editor). It holds the conversation with Lia's agent (`conversation/proces
 the display blocks of a reply come with it (the speech's `extra_data.display`). Each block is
 drawn by the element its service's integration defines (`element`, such as Tempo's
 `tempo-plan-preview`), else as its title and text; its actions are buttons that say their words
-(`say`) in the conversation, disabled once a new message is sent. The card shows its own
-conversation only (replies given elsewhere, by voice or another person, are not shown). Until Lia is in
+(`say`) in the conversation, only those of the last reply enabled. Until Lia is in
 production, Tempo's integration keeps its own agent and its model option; both are removed from
 Tempo once Lia has replaced it (step E7 of the migration).
 Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,
@@ -319,10 +332,14 @@ to mount.
     then add the coachbox integration: URL `http://<server IP>:18002`, token =
     `deploy/secrets/swarm/coachbox_ha_token`, "Verify SSL certificate" unchecked. **Rollback**:
     the former `deploy/stack.yml` and `COACHBOX_VERSION`; remove the integration.
-17. **Lia 0.1.2** (Lia's card opens with the person's earlier messages): first *Update the
-    stack* with `LIA_VERSION=0.1.2` and check that `tempo_lia` is healthy, then update the Lia
-    integration to v0.1.2 in HACS and restart Home Assistant (with Lia 0.1.1 the card cannot
-    read the history). **Rollback**: the integration v0.1.1 in HACS, then `LIA_VERSION=0.1.1`.
+17. **Lia 0.1.3** (several conversations per person in Lia's card, Lia presents itself as Lia):
+    first *Update the stack* with `LIA_VERSION=0.1.3` and check that `tempo_lia` is healthy (it
+    turns each person's messages into a first conversation), then update the Lia integration to
+    v0.1.3 in HACS and restart Home Assistant. With Tempo 0.16.0, set Tempo's option « page à
+    ouvrir » to the dashboard of Lia's card (for example `/lovelace/lia`): a tap on a change to
+    confirm opens its conversation. **Rollback**: the integration v0.1.1 in HACS, then
+    `LIA_VERSION=0.1.1` (it reads the same messages as one memory per person; the conversations
+    are lost as such).
 
 ## Backups
 

@@ -8,7 +8,15 @@
   server's, with ``servers``: the servers of the turn (Home Assistant tells their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
   (listed at most once an hour); a choice is probed with a minimal request first.
-- ``GET /v1/history?user_id=``: the person's messages Lia remembers (for Lia's card).
+- ``GET /v1/conversations?user_id=``: the person's conversations, the last one used first (Lia's
+  card lists them); ``GET /v1/history?user_id=&conversation_id=``: every message of one (the
+  person's last one without ``conversation_id``), the card shows them when it opens it.
+
+A person has several conversations, like a chatbot (the user's request of 08/12). Lia's card
+names each (``lia-`` and hexadecimal); a message without one (Assist's dialog, voice) continues
+the person's last conversation. The conversation is the thread at the server too: a request
+waiting for an answer is answered in the conversation where it was asked (the user's choice of
+08/12).
 """
 
 import asyncio
@@ -40,16 +48,13 @@ from lia.server import (
     merge,
     shown,
 )
-from lia.store import Store, user_scope
+from lia.store import Store, new_conversation, user_scope
 
 logger = logging.getLogger(__name__)
 LIST_TTL_SECONDS = 3600
 PROBE_TIMEOUT_MS = 20_000
 NAME_LENGTH = 100
 """Longest conversation and user identifiers."""
-SERVER_THREAD = "lia"
-"""Lia's thread at the server for each person: one memory per person, whatever the Assist
-window, so a change proposed in one window is decided in another (the user's choice of 08/12)."""
 
 Connect = Callable[[str, str, str, float], AbstractAsyncContextManager[ServerSession]]
 
@@ -57,8 +62,8 @@ Connect = Callable[[str, str, str, float], AbstractAsyncContextManager[ServerSes
 class ConversationIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1)
-    # The Assist window: kept in the contract, unused (one memory per person, ``user_id``).
-    conversation_id: str = Field(default="default", min_length=1, max_length=NAME_LENGTH)
+    # The conversation (Lia's card); without one, the person's last conversation.
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=NAME_LENGTH)
     # The Home Assistant user; without one, the server's default user.
     user_id: str | None = Field(default=None, min_length=1, max_length=NAME_LENGTH)
 
@@ -120,8 +125,9 @@ def create_app(
     ) -> Reply:
         scope = user_scope(body.user_id)
         async with locks[scope]:  # one message at a time per person
+            thread = body.conversation_id or store.latest(scope) or new_conversation()
             try:
-                reply = await _turn(body, idempotency_key or None, scope)
+                reply = await _turn(body, idempotency_key or None, scope, thread)
             except LLMUnavailableError as exc:
                 logger.warning("assistant unavailable: %s", exc)
                 return unavailable(str(exc))
@@ -132,7 +138,7 @@ def create_app(
                 raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
         return reply
 
-    async def _turn(body: ConversationIn, key: str | None, scope: str) -> Reply:
+    async def _turn(body: ConversationIn, key: str | None, scope: str, thread: str) -> Reply:
         async with AsyncExitStack() as stack:
             sessions: dict[str, tuple[ServerSession, Tools]] = {}
             unreachable: list[str] = []
@@ -157,9 +163,7 @@ def create_app(
             lead: ServerTurn | None = None
             if leads:
                 session, lead_tools = sessions[leads[0]]
-                started = await session.start(
-                    body.text, SERVER_THREAD, body.user_id, key, lead_tools
-                )
+                started = await session.start(body.text, thread, body.user_id, key, lead_tools)
                 if isinstance(started, dict):  # already answered (the history has it)
                     return shown(started, [leads[0]])
                 lead = started
@@ -174,9 +178,9 @@ def create_app(
             plain = {tool: session for tool, (name, session) in owner.items() if name not in leads}
             turn = Message(body.text, lead, plain)
             model = chat(client, tools, store.model() or settings.llm_model)
-            history = store.history(scope)
+            history = store.history(scope, thread)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
-        store.remember(scope, body.text, str(reply["reply"]))
+        store.remember(scope, thread, body.text, str(reply["reply"]), reply.get("display"))
         return reply
 
     def models() -> list[str]:
@@ -202,13 +206,25 @@ def create_app(
             "models": sorted({*models(), current, default}),
         }
 
+    @app.get("/v1/conversations", dependencies=[Depends(require_token)])
+    def conversations(
+        user_id: Annotated[str, Query(min_length=1, max_length=NAME_LENGTH)],
+    ) -> dict[str, Any]:
+        """The person's conversations, the last one used first (id, title, last message)."""
+        return {"conversations": store.conversations(user_scope(user_id))}
+
     @app.get("/v1/history", dependencies=[Depends(require_token)])
     def history(
         user_id: Annotated[str, Query(min_length=1, max_length=NAME_LENGTH)],
+        conversation_id: Annotated[str | None, Query(min_length=1, max_length=NAME_LENGTH)] = None,
     ) -> dict[str, Any]:
-        """The person's messages that Lia remembers, oldest first: what Lia's card shows when it
-        opens (the Assist dialog shows no earlier message)."""
-        return {"messages": store.history(user_scope(user_id))}
+        """Every message of the conversation (the person's last one without
+        ``conversation_id``; none yet: null), oldest first, a reply with its blocks: what Lia's
+        card shows (the Assist dialog shows no earlier message)."""
+        scope = user_scope(user_id)
+        thread = conversation_id or store.latest(scope)
+        messages = [] if thread is None else store.messages(scope, thread)
+        return {"conversation_id": thread, "messages": messages}
 
     @app.get("/v1/llm", dependencies=[Depends(require_token)])
     def llm_state() -> dict[str, Any]:

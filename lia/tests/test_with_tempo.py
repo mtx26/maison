@@ -114,9 +114,11 @@ def places(tempo: str) -> list[str]:
 
 
 def say(
-    client: TestClient, text: str, conversation_id: str = "default", **headers: str
+    client: TestClient, text: str, conversation_id: str | None = None, **headers: str
 ) -> dict[str, Any]:
-    body = {"text": text, "conversation_id": conversation_id}
+    body = {"text": text} | (
+        {} if conversation_id is None else {"conversation_id": conversation_id}
+    )
     answer = client.post("/v1/conversation", json=body, headers=headers)
     assert answer.status_code == 200, answer.text
     return dict(answer.json())
@@ -128,7 +130,7 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
         says("J'ajoute Campus, d'accord ?"),
     )
     client = lia(tempo, tmp_path, chat)
-    preview = say(client, "Ajoute le lieu Campus")
+    preview = say(client, "Ajoute le lieu Campus", "lia-a")
     assert preview["status"] == "pending_confirmation", preview
     assert preview["used_llm"] and not preview["changed"]
     assert chat.tools is not None and chat.tools.first == frozenset({"decide_proposal"})
@@ -139,18 +141,25 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert block["data"]["proposal_id"] == preview["proposal_id"]
     assert [a["say"] for a in block["actions"]] == ["oui", "non"]
 
-    chat.steps += [
-        calls(("decide_proposal", {"proposal_id": preview["proposal_id"], "approve": True})),
-        says("C'est fait."),
-    ]
-    # Another Assist window (a new conversation id): one memory per person, at Lia and at Tempo.
-    done = say(client, "oui", conversation_id="another-window")
+    decide = calls(("decide_proposal", {"proposal_id": preview["proposal_id"], "approve": True}))
+    # Another conversation does not see the request (the user's choice of 08/12).
+    chat.steps += [decide, says("Je ne la trouve pas.")]
+    elsewhere = say(client, "oui", "lia-b")
+    assert not elsewhere["changed"] and "campus" not in places(tempo), elsewhere
+    assert chat.results[-1][0][1]["ok"] is False
+    chat.steps += [decide, says("C'est fait.")]
+    done = say(client, "oui", "lia-a")  # in its conversation
     assert done["status"] == "completed" and done["changed"], done
     assert done["servers"] == ["tempo"]  # Home Assistant tells the integrations of these
     assert "campus" in places(tempo)
     history, prompt = chat.opened[-1]
     assert prompt.endswith(" oui") and preview["proposal_id"] in prompt
     assert [m["content"] for m in history] == ["Ajoute le lieu Campus", preview["reply"]]
+    # Assist's dialog (no conversation): the person's last one.
+    chat.steps.append(says("Rien d'autre."))
+    say(client, "merci")
+    history, _ = chat.opened[-1]
+    assert [m["content"] for m in history][-2:] == ["oui", done["reply"]]
 
 
 def test_a_gemini_outage_leaves_nothing(tempo: str, tmp_path: Path) -> None:

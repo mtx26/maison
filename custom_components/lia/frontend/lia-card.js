@@ -1,17 +1,24 @@
-// Lia's card: the conversation with Lia and what the services show in it (display blocks).
-// Lia knows no service: a block is drawn by the element its service's integration defines
-// (block.element), else by its text; an action says its words in the conversation (the actions
-// of earlier replies are disabled once a new message is sent).
-// Messages go through Assist (conversation/process, Lia's agent); a reply's blocks come with it
-// (speech extra_data.display). When it opens, it shows the person's earlier messages that Lia
-// remembers (lia/history), text only: Assist's dialog shows none.
+// Lia's card: the conversations with Lia, like a chatbot, and what the services show in them
+// (display blocks). Lia knows no service: a block is drawn by the element its service's
+// integration defines (block.element), else by its text; an action says its words in the
+// conversation (only the last reply's actions stay enabled).
+// Messages go through Assist (conversation/process, Lia's agent) with the conversation's id
+// (« lia- » and hexadecimal: Lia's, never an Assist dialog's); a reply's blocks come with it
+// (speech extra_data.display). The card lists the person's conversations (lia/conversations)
+// and shows every message of the open one (lia/history): when it opens, the conversation named
+// by the page's address (?conversation=, a notification's link), else the last one used.
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
+
+function newConversation() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16)); // also without HTTPS
+  return `lia-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
 
 class LiaCard extends HTMLElement {
   setConfig(config) {
     this._config = { title: "Lia", ...config, agent_id: config.agent_id || DEFAULT_AGENT };
-    this._historyAsked = false;
+    this._opened = false;
     this._conversationId = null;
     this._elements = [];
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -21,23 +28,58 @@ class LiaCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     for (const element of this._elements) element.hass = hass;
-    if (!this._historyAsked) {
-      this._historyAsked = true;
-      this._showHistory();
+    if (!this._opened) {
+      this._opened = true;
+      const asked = new URLSearchParams(window.location.search).get("conversation");
+      this._open(asked);
     }
   }
 
-  async _showHistory() {
+  // Shows every message of a conversation (the person's last one without id); a new one when
+  // there is none yet.
+  async _open(conversationId) {
     const log = this._log;
-    const { messages } = await this._hass.callWS({ type: "lia/history" });
-    if (log !== this._log) return; // the card was rebuilt meanwhile (editor): it asks again
-    const earlier = messages.map((message) => ({
-      role: message.role === "user" ? "user" : "assistant",
-      text: message.content,
-      display: [],
-    }));
-    log.prepend(...earlier.map((message) => this._render(message)));
+    this._conversationId = conversationId;
+    const history = await this._hass.callWS(
+      conversationId
+        ? { type: "lia/history", conversation_id: conversationId }
+        : { type: "lia/history" },
+    );
+    if (log !== this._log || this._conversationId !== conversationId) return; // left meanwhile
+    this._conversationId = history.conversation_id || conversationId || newConversation();
+    this._elements = [];
+    log.replaceChildren(
+      ...history.messages.map((message) =>
+        this._render({
+          role: message.role === "user" ? "user" : "assistant",
+          text: message.content,
+          display: message.display || [],
+        }),
+      ),
+    );
+    this._disableEarlierActions();
     log.scrollTop = log.scrollHeight;
+    this._list();
+  }
+
+  async _list() {
+    const select = this._select;
+    const { conversations } = await this._hass.callWS({ type: "lia/conversations" });
+    if (select !== this._select) return;
+    const options = conversations.map(({ id, title }) => new Option(title || "…", id));
+    if (!conversations.some(({ id }) => id === this._conversationId)) {
+      options.unshift(new Option("Nouvelle conversation", this._conversationId));
+    }
+    select.replaceChildren(...options);
+    select.value = this._conversationId;
+  }
+
+  _newConversation() {
+    this._conversationId = newConversation();
+    this._elements = [];
+    this._log.replaceChildren();
+    this._list();
+    this._input.focus();
   }
 
   getCardSize() {
@@ -64,6 +106,7 @@ class LiaCard extends HTMLElement {
     const said = (text || "").trim();
     if (!said || !this._hass) return;
     for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
+    const conversationId = this._conversationId;
     this._add({ role: "user", text: said, display: [] });
     this._setBusy(true);
     try {
@@ -71,19 +114,28 @@ class LiaCard extends HTMLElement {
         type: "conversation/process",
         text: said,
         agent_id: this._config.agent_id,
-        conversation_id: this._conversationId,
+        conversation_id: conversationId,
       });
-      this._conversationId = result.conversation_id || this._conversationId;
+      if (conversationId !== this._conversationId) return; // another one opened meanwhile
       const plain = result.response?.speech?.plain || {};
       this._add({
         role: "assistant",
         text: plain.speech || "",
         display: plain.extra_data?.display || [],
       });
+      this._list(); // its title, or its place first
     } catch (err) {
       this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
     } finally {
       this._setBusy(false);
+    }
+  }
+
+  _disableEarlierActions() {
+    const replies = [...this._log.querySelectorAll(".message")];
+    for (const [index, reply] of replies.entries()) {
+      if (index === replies.length - 1) continue;
+      for (const button of reply.querySelectorAll(".actions button")) button.disabled = true;
     }
   }
 
@@ -152,8 +204,14 @@ class LiaCard extends HTMLElement {
           background: var(--ha-card-background, var(--card-background-color, #fff));
           color: var(--primary-text-color); border-radius: var(--ha-card-border-radius, 12px);
           box-shadow: var(--ha-card-box-shadow, none); overflow: hidden; }
-        header { padding: 12px 16px; font-size: 1.1em; font-weight: 500;
+        header { display: flex; align-items: center; gap: 8px; padding: 10px 16px;
           border-bottom: 1px solid var(--divider-color, #e0e0e0); }
+        header .title { font-size: 1.1em; font-weight: 500; }
+        header select { flex: 1; min-width: 0; font: inherit; padding: 4px 8px;
+          border-radius: 8px; border: 1px solid var(--divider-color, #ccc);
+          background: transparent; color: inherit; text-overflow: ellipsis; }
+        header select option { color: var(--primary-text-color); background:
+          var(--card-background-color, #fff); }
         .log { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex;
           flex-direction: column; gap: 10px; }
         .message { max-width: 100%; }
@@ -178,10 +236,14 @@ class LiaCard extends HTMLElement {
         input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border-radius: 18px;
           border: 1px solid var(--divider-color, #ccc); background: transparent;
           color: inherit; }
-        .busy header::after { content: " …"; }
+        .busy .title::after { content: " …"; }
       </style>
       <div class="card">
-        <header></header>
+        <header>
+          <span class="title"></span>
+          <select aria-label="Conversation"></select>
+          <button class="new" type="button" title="Nouvelle conversation">Nouvelle</button>
+        </header>
         <div class="log" role="log" aria-live="polite"></div>
         <form>
           <input type="text" autocomplete="off" aria-label="Message à Lia"
@@ -190,7 +252,12 @@ class LiaCard extends HTMLElement {
         </form>
       </div>`;
     this._card = this.shadowRoot.querySelector(".card");
-    this.shadowRoot.querySelector("header").textContent = this._config.title;
+    this.shadowRoot.querySelector(".title").textContent = this._config.title;
+    this._select = this.shadowRoot.querySelector("select");
+    this._select.addEventListener("change", () => this._open(this._select.value));
+    this.shadowRoot
+      .querySelector("button.new")
+      .addEventListener("click", () => this._newConversation());
     this._log = this.shadowRoot.querySelector(".log");
     this._input = this.shadowRoot.querySelector("input");
     this._sendButton = this.shadowRoot.querySelector("form button");
@@ -209,7 +276,7 @@ if (!window.customCards.some((card) => card.type === "lia-card")) {
   window.customCards.push({
     type: "lia-card",
     name: "Lia",
-    description: "La conversation avec Lia et ce que les services y montrent.",
+    description: "Les conversations avec Lia et ce que les services y montrent.",
     preview: true,
     documentationURL: "https://github.com/mtx26/maison#home-assistant-integration",
   });

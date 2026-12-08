@@ -56,6 +56,7 @@ def test_home_assistant_s_token_only(tmp_path: Path) -> None:
         answer = lia.post("/v1/conversation", json={"text": "salut"}, headers=headers)
         assert answer.status_code == 401
         assert lia.get("/v1/history", headers=headers).status_code == 401
+        assert lia.get("/v1/conversations", headers=headers).status_code == 401
 
 
 def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> None:
@@ -71,7 +72,11 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
     reply = lia.post("/v1/conversation", json={"text": "salut"}, headers=auth).json()
     assert reply["error"] == "llm_unavailable" and not reply["changed"]
     assert "assistant Gemini non configuré" in reply["reply"]
-    assert NoTurn.started[-1] == ("salut", "lia", None, None)  # one thread per person
+    # A new conversation (none kept yet), its id the server's thread; or the one named.
+    thread = NoTurn.started[-1][1]
+    assert NoTurn.started[-1] == ("salut", thread, None, None) and thread.startswith("lia-")
+    lia.post("/v1/conversation", json={"text": "x", "conversation_id": "lia-b"}, headers=auth)
+    assert NoTurn.started[-1][1] == "lia-b"
 
 
 def test_servers_each_with_its_token(tmp_path: Path) -> None:
@@ -82,16 +87,34 @@ def test_servers_each_with_its_token(tmp_path: Path) -> None:
         Settings(ha_token=HA, data_dir=tmp_path, servers={"planner": "http://planner/mcp"})
 
 
-def test_the_history_of_each_person_for_the_card(tmp_path: Path) -> None:
+def test_the_conversations_of_each_person_for_the_card(tmp_path: Path) -> None:
     lia = client(tmp_path)
     auth = {"Authorization": f"Bearer {HA}"}
     store = Store(tmp_path / "lia.sqlite3")
-    store.remember(user_scope("u1"), "ajoute un footing", "C'est noté. Je confirme ?")
-    store.remember(user_scope("u2"), "bonjour", "Bonjour !")
-    assert lia.get("/v1/history", params={"user_id": "u1"}, headers=auth).json() == {
+    block = {"element": "tempo-plan-preview"}
+    store.remember(user_scope("u1"), "lia-a", "bonjour", "Bonjour !")
+    store.remember(user_scope("u1"), "lia-b", "ajoute un footing", "Je confirme ?", [block])
+    store.remember(user_scope("u2"), "lia-c", "salut", "Salut !")
+    listed = lia.get("/v1/conversations", params={"user_id": "u1"}, headers=auth).json()
+    assert [(c["id"], c["title"]) for c in listed["conversations"]] == [
+        ("lia-b", "ajoute un footing"),
+        ("lia-a", "bonjour"),
+    ]
+    last = {
+        "conversation_id": "lia-b",
         "messages": [
-            {"role": "user", "content": "ajoute un footing"},
-            {"role": "assistant", "content": "C'est noté. Je confirme ?"},
-        ]
+            {"role": "user", "content": "ajoute un footing", "display": []},
+            {"role": "assistant", "content": "Je confirme ?", "display": [block]},
+        ],
     }
-    assert lia.get("/v1/history", params={"user_id": "u3"}, headers=auth).json() == {"messages": []}
+    assert lia.get("/v1/history", params={"user_id": "u1"}, headers=auth).json() == last
+    one = {"user_id": "u1", "conversation_id": "lia-a"}
+    assert [
+        m["content"] for m in lia.get("/v1/history", params=one, headers=auth).json()["messages"]
+    ] == ["bonjour", "Bonjour !"]
+    theirs = {"user_id": "u1", "conversation_id": "lia-c"}  # another person's: nothing
+    assert lia.get("/v1/history", params=theirs, headers=auth).json()["messages"] == []
+    assert lia.get("/v1/history", params={"user_id": "u3"}, headers=auth).json() == {
+        "conversation_id": None,
+        "messages": [],
+    }
