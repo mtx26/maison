@@ -13,6 +13,7 @@ created from files that Git ignores, and the variables of the stack come from `d
 ## Contents
 
 - [Repository layout](#repository-layout)
+- [Lia](#lia)
 - [Checks](#checks)
 - [Stack variables](#stack-variables)
 - [Swarm deployment (Portainer)](#swarm-deployment-portainer)
@@ -27,6 +28,36 @@ created from files that Git ignores, and the variables of the stack come from `d
 | [`deploy/make_swarm_secrets.py`](deploy/make_swarm_secrets.py), [`deploy/push_secrets.sh`](deploy/push_secrets.sh) | Secret files in `deploy/secrets/swarm/` (ignored by Git), then their creation on the server over SSH. |
 | [`deploy/backup/restore_drill.sh`](deploy/backup/restore_drill.sh) | Restore drill of the daily backup. |
 | [`tests/contract/check_stack.py`](tests/contract/check_stack.py) | Contract between the stack and the images it runs. |
+| [`lia/`](lia) | Lia, the conversational assistant: its Python project, tests and image. |
+
+## Lia
+
+Lia holds the conversation with Gemini (Vertex AI) for Home Assistant's Assist; Tempo keeps
+every rule of a turn and serves Lia through its MCP server (`/mcp` with Lia's token, Tempo's
+ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs in Tempo.
+
+- **API for Home Assistant** (port 8000, bearer token `lia_ha_token`), the contract of Tempo's
+  conversation route until now: `POST /v1/conversation` (`text`, `conversation_id`, `user_id`;
+  header `Idempotency-Key`, relayed to Tempo, which keeps the reply with its effects: same key,
+  same reply; another message, 409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`.
+  Gemini unavailable: the reply says so, nothing is changed. Tempo unreachable: 503.
+- **A message**: Lia starts Tempo's turn (`start_turn`), gives the model Tempo's instructions
+  and tools with the prompt Tempo writes, runs each tool call through Tempo with the turn it
+  keeps (`_meta` `lia/turn`), the user's decisions first, and ends the turn with the model's
+  text (`end_turn`) or an interruption (`interrupt_turn`): a budget of 60 s without a new model
+  call, an answer cut or empty. One message at a time per thread (a lock in memory: one
+  replica).
+- **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): the last 12 messages of 24 h of
+  each thread, given back to the model, deleted after 7 days; the model chosen.
+- **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`, `lia_tempo_token` (the
+  value of Tempo's `tempo_lia_token`), `LIA_TEMPO_URL` (`http://api:8000`),
+  `LIA_TEMPO_TIMEOUT_SECONDS` (120), `LIA_LLM_MODEL`, `LIA_VERTEX_PROJECT_ID`,
+  `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
+- **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
+  `uv run mypy src tests`, `uv run pytest`. The tests against a real Tempo
+  (`tests/test_with_tempo.py`: its package, PostgreSQL, its MCP server over HTTP, the model
+  scripted) run with `uv run --group tempo` and `LIA_TEST_DATABASE_URL` (a PostgreSQL where a
+  database can be created); skipped otherwise.
 
 ## Checks
 

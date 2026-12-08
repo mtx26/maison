@@ -23,3 +23,31 @@ jobs:
           sh -n deploy/push_secrets.sh
           sh -n deploy/backup/restore_drill.sh
           python3 -m py_compile deploy/make_swarm_secrets.py tests/contract/check_stack.py
+
+  lia:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lia
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      LIA_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-only-not-a-secret@localhost:5432/postgres
+      PGTZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --group tempo
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy src tests
+      - name: Tests, against Tempo (its package at the tag of pyproject.toml, PostgreSQL)
+        run: uv run pytest -ra
+      - name: Image builds
+        run: docker build -t lia:ci .

@@ -1,0 +1,192 @@
+"""Lia's API for Home Assistant (bearer token ``lia_ha_token``), same contract as Tempo's
+conversation route until now.
+
+- ``POST /v1/conversation``: one message (text or voice through Assist). Tempo runs the turn and
+  keeps its rules; Lia holds the conversation with Gemini (history, model). An
+  ``Idempotency-Key`` is relayed to Tempo, which keeps the reply with its effects: same key, same
+  reply; another message, 409. When Gemini is unavailable the reply says so and nothing was
+  changed; when Tempo is unreachable, 503.
+- ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
+  (listed at most once an hour); a choice is probed with a minimal request first.
+"""
+
+import asyncio
+import hmac
+import logging
+import time
+from collections import defaultdict
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field
+
+from lia import __version__
+from lia.config import Settings
+from lia.gemini import GeminiChat, build_client, list_models
+from lia.loop import ChatModel, LLMUnavailableError, Reply, ToolLoopAssistant
+from lia.store import Store, thread_scope
+from lia.tempo import KeyReusedError, TempoSession, TempoUnavailableError, Tools, connect
+
+logger = logging.getLogger(__name__)
+LIST_TTL_SECONDS = 3600
+PROBE_TIMEOUT_MS = 20_000
+NAME_LENGTH = 100
+"""Longest conversation and user identifiers (Tempo keeps them with its requests)."""
+
+Connect = Callable[[str, str, float], AbstractAsyncContextManager[TempoSession]]
+
+
+class ConversationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1)
+    conversation_id: str = Field(default="default", min_length=1, max_length=NAME_LENGTH)
+    user_id: str = Field(default="tempo", min_length=1, max_length=NAME_LENGTH)
+
+
+class ModelChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str | None = Field(pattern=r"^[a-z0-9][a-z0-9.-]{2,60}$")
+
+
+def unavailable(reason: str) -> Reply:
+    """Gemini could not answer: nothing was changed, the user is told so."""
+    return {
+        "reply": f"Je ne peux pas traiter la demande pour l'instant : {reason}. Rien n'a été "
+        "modifié ; réessayez dans un moment.",
+        "used_llm": False,
+        "operations": [],
+        "changed": False,
+        "status": "interrupted",
+        "error": "llm_unavailable",
+    }
+
+
+def create_app(
+    settings: Settings,
+    *,
+    gemini: Any | None = None,
+    tempo: Connect = connect,
+    chat: Callable[[Any, Tools, str], ChatModel] = GeminiChat,
+) -> FastAPI:
+    """Lia's app; ``gemini`` (a Gen AI client) defaults to the one of ``settings``, ``chat``
+    builds the model of a message (client, Tempo's tools, model name)."""
+    app = FastAPI(title="Lia", version=__version__, docs_url=None, redoc_url=None)
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    store = Store(settings.data_dir / "lia.sqlite3")
+    client = gemini if gemini is not None else build_client(settings)
+    locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+    listed: list[tuple[float, list[str]]] = []
+    bearer = HTTPBearer(auto_error=False)
+    expected = settings.ha_token.get_secret_value().encode()
+
+    def require_token(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> None:
+        given = b"" if credentials is None else credentials.credentials.encode("latin-1", "replace")
+        if not given or not hmac.compare_digest(given, expected):
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                "invalid or missing token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/v1/conversation", dependencies=[Depends(require_token)])
+    async def conversation(
+        body: ConversationIn, idempotency_key: Annotated[str | None, Header()] = None
+    ) -> Reply:
+        scope = thread_scope(body.user_id, body.conversation_id)
+        async with locks[scope]:  # one message at a time in a thread
+            try:
+                reply = await _turn(body, idempotency_key or None, scope)
+            except LLMUnavailableError as exc:
+                logger.warning("assistant unavailable: %s", exc)
+                return unavailable(str(exc))
+            except KeyReusedError as exc:
+                raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+            except TempoUnavailableError as exc:
+                logger.warning("tempo unavailable: %s", exc)
+                raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+        return reply
+
+    async def _turn(body: ConversationIn, key: str | None, scope: str) -> Reply:
+        url, token = str(settings.tempo_url).rstrip("/"), settings.tempo_token.get_secret_value()
+        async with tempo(url, token, settings.tempo_timeout_seconds) as session:
+            turn = await session.start(body.text, body.conversation_id, body.user_id, key)
+            if isinstance(turn, dict):
+                return turn  # Tempo already answered this key (the history has it)
+            if client is None:
+                raise LLMUnavailableError(
+                    "assistant Gemini non configuré (compte de service Vertex AI)"
+                )
+            tools = await session.tools()
+            model = chat(client, tools, store.model() or settings.llm_model)
+            history = store.history(scope, datetime.now(UTC))
+            reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
+        store.remember(scope, body.text, str(reply["reply"]))
+        return reply
+
+    def models() -> list[str]:
+        if listed and time.monotonic() - listed[0][0] < LIST_TTL_SECONDS:
+            return listed[0][1]
+        try:
+            found = list_models(client)
+        except Exception as exc:  # listing is a convenience: never block the setting on it
+            logger.warning("LLM model listing failed: %s", type(exc).__name__)
+            return []
+        listed[:] = [(time.monotonic(), found)]
+        return found
+
+    def state() -> dict[str, Any]:
+        default = settings.llm_model
+        if client is None:
+            return {"enabled": False, "model": None, "default": default, "models": []}
+        current = store.model() or default
+        return {
+            "enabled": True,
+            "model": current,
+            "default": default,
+            "models": sorted({*models(), current, default}),
+        }
+
+    @app.get("/v1/llm", dependencies=[Depends(require_token)])
+    def llm_state() -> dict[str, Any]:
+        return state()
+
+    @app.put("/v1/llm", dependencies=[Depends(require_token)])
+    def choose_model(body: ModelChoice) -> dict[str, Any]:
+        from google.genai import types
+
+        if client is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "aucun LLM configuré sur le serveur")
+        name = body.model or settings.llm_model
+        if name != settings.llm_model and name not in models():
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"modèle inconnu du projet : {name}"
+            )
+        try:
+            client.models.generate_content(
+                model=name,
+                contents="Réponds : ok",
+                config=types.GenerateContentConfig(
+                    max_output_tokens=8, http_options=types.HttpOptions(timeout=PROBE_TIMEOUT_MS)
+                ),
+            )
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"modèle inaccessible pour ce projet ({code or type(exc).__name__}) : {name}",
+            ) from exc
+        store.choose_model(body.model)
+        logger.info("llm model chosen: %s", name)
+        return state()
+
+    return app
