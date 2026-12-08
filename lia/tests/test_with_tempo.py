@@ -1,7 +1,7 @@
 """Lia against a real Tempo (its package, PostgreSQL, its MCP server over real HTTP), the model
 scripted: Home Assistant's contract (``POST /v1/conversation``) kept through Lia.
 
-Needs the ``tempo-backend`` package (``uv run --group tempo``) and ``LIA_TEST_DATABASE_URL``
+Needs the ``tempo-backend`` package (group ``tempo``, installed by default) and ``LIA_TEST_DATABASE_URL``
 (a PostgreSQL where a database can be created); skipped otherwise."""
 
 import os

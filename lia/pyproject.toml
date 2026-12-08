@@ -23,6 +23,9 @@ dev = [
 # Tempo's package, for the tests against a real Tempo (tests/test_with_tempo.py).
 tempo = ["tempo-backend"]
 
+[tool.uv]
+default-groups = ["dev", "tempo"]
+
 [tool.uv.sources]
 tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.14.0", subdirectory = "backend" }
 

@@ -56,7 +56,7 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
 - **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
   `uv run mypy src tests`, `uv run pytest`. The tests against a real Tempo
   (`tests/test_with_tempo.py`: its package, PostgreSQL, its MCP server over HTTP, the model
-  scripted) run with `uv run --group tempo` and `LIA_TEST_DATABASE_URL` (a PostgreSQL where a
+  scripted) run with `LIA_TEST_DATABASE_URL` (a PostgreSQL where a
   database can be created); skipped otherwise.
 
 ## Checks
