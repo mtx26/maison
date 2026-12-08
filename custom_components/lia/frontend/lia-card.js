@@ -11,7 +11,6 @@ const DEFAULT_AGENT = "conversation.lia_assistant";
 class LiaCard extends HTMLElement {
   setConfig(config) {
     this._config = { title: "Lia", ...config, agent_id: config.agent_id || DEFAULT_AGENT };
-    this._messages = [];
     this._historyAsked = false;
     this._conversationId = null;
     this._elements = [];
@@ -29,15 +28,16 @@ class LiaCard extends HTMLElement {
   }
 
   async _showHistory() {
+    const log = this._log;
     const { messages } = await this._hass.callWS({ type: "lia/history" });
-    const earlier = (messages || []).map((message) => ({
+    if (log !== this._log) return; // the card was rebuilt meanwhile (editor): it asks again
+    const earlier = messages.map((message) => ({
       role: message.role === "user" ? "user" : "assistant",
       text: message.content,
       display: [],
     }));
-    this._messages.unshift(...earlier);
-    this._log.prepend(...earlier.map((message) => this._render(message)));
-    this._log.scrollTop = this._log.scrollHeight;
+    log.prepend(...earlier.map((message) => this._render(message)));
+    log.scrollTop = log.scrollHeight;
   }
 
   getCardSize() {
@@ -88,7 +88,6 @@ class LiaCard extends HTMLElement {
   }
 
   _add(message) {
-    this._messages.push(message);
     this._log.append(this._render(message));
     this._log.scrollTop = this._log.scrollHeight;
   }

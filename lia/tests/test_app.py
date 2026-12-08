@@ -94,4 +94,4 @@ def test_the_history_of_each_person_for_the_card(tmp_path: Path) -> None:
             {"role": "assistant", "content": "C'est noté. Je confirme ?"},
         ]
     }
-    assert lia.get("/v1/history", headers=auth).json() == {"messages": []}
+    assert lia.get("/v1/history", params={"user_id": "u3"}, headers=auth).json() == {"messages": []}

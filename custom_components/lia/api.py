@@ -63,15 +63,10 @@ class LiaApiClient:
             await self._request("PUT", "/v1/llm", json={"model": model}, seconds=LLM_PROBE_SECONDS),
         )
 
-    async def history(self, user_id: str | None) -> list[dict[str, Any]]:
+    async def history(self, user_id: str) -> list[dict[str, Any]]:
         """GET /v1/history: the person's messages Lia remembers, oldest first."""
-        path = (
-            "/v1/history" if user_id is None else f"/v1/history?{urlencode({'user_id': user_id})}"
-        )
-        body = await self._request("GET", path)
-        return cast(
-            list[dict[str, Any]], body.get("messages", []) if isinstance(body, dict) else []
-        )
+        path = f"/v1/history?{urlencode({'user_id': user_id})}"
+        return cast(list[dict[str, Any]], (await self._request("GET", path))["messages"])
 
     async def conversation(
         self, text: str, conversation_id: str | None, *, user_id: str | None = None

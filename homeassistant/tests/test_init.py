@@ -43,9 +43,3 @@ async def test_the_card_reads_the_person_s_history(
     connection.send_result.assert_called_once_with(1, {"messages": said})
     (call,) = calls(aioclient_mock, "GET", "/v1/history")
     assert call[1].query["user_id"] == "ha-user"
-
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(f"{BASE}/v1/history", status=503)
-    lia.ws_history(hass, connection, {"id": 2, "type": "lia/history"})
-    await hass.async_block_till_done()
-    assert connection.send_error.call_args.args[:2] == (2, "lia_unavailable")

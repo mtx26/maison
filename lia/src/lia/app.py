@@ -8,6 +8,7 @@
   server's, with ``servers``: the servers of the turn (Home Assistant tells their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
   (listed at most once an hour); a choice is probed with a minimal request first.
+- ``GET /v1/history?user_id=``: the person's messages Lia remembers (for Lia's card).
 """
 
 import asyncio
@@ -203,7 +204,7 @@ def create_app(
 
     @app.get("/v1/history", dependencies=[Depends(require_token)])
     def history(
-        user_id: Annotated[str | None, Query(min_length=1, max_length=NAME_LENGTH)] = None,
+        user_id: Annotated[str, Query(min_length=1, max_length=NAME_LENGTH)],
     ) -> dict[str, Any]:
         """The person's messages that Lia remembers, oldest first: what Lia's card shows when it
         opens (the Assist dialog shows no earlier message)."""

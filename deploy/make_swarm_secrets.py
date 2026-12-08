@@ -61,7 +61,7 @@ def main() -> int:
     if missing:
         print("MISSING (put them in deploy/secrets/ first):", ", ".join(missing))
         return 1
-    print(f"10 secrets ready in {TARGET}")
+    print(f"11 secrets ready in {TARGET}")
     return 0
 
 

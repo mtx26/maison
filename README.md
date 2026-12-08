@@ -43,7 +43,8 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
 - **API for Home Assistant** (port 8000, bearer token `lia_ha_token`): `POST /v1/conversation`
   (`text`, `conversation_id`, `user_id`; header `Idempotency-Key`, relayed to the server that
   leads the turn, which keeps the reply with its effects: same key, same reply; another message,
-  409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`. The reply is the server's, with
+  409), `GET` / `PUT /v1/llm` (Gemini model), `GET /v1/history?user_id=` (the person's
+  messages Lia remembers, shown by Lia's card), `GET /health`. The reply is the server's, with
   `servers` (the servers of the turn) and `display`: blocks to show beside the text, from the
   servers (the leading server's reply `display`, a plain result's `_meta` `lia/display`), each
   `{"element", "title", "text", "data", "actions", "server"}`; Lia's card draws a block with the
@@ -167,10 +168,12 @@ to mount.
 2. **Server**: MOTIS and the data update run on the manager node (shared local volume). Plan for
    about 8 GB of free RAM (MOTIS: 6 GB maximum).
 3. **Home Assistant access**: Home Assistant runs as a container with `host` networking, so
-   `api` publishes a single port on the node, `TEMPO_API_PORT` (default `18000`, `host` mode).
-   The integration uses `http://<server IP>:18000`; the token is mandatory. Do not open this port
-   to the Internet (router or firewall): Tempo has no limit on failed attempts.
-4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 10 files into
+   each service it calls publishes one port on the node (`host` mode): `api`
+   (`TEMPO_API_PORT`, default `18000`), `lia` (`LIA_PORT`, `18001`) and `coachbox`
+   (`COACHBOX_PORT`, `18002`). The integrations use `http://<server IP>:<port>`; each token is
+   mandatory. Do not open these ports to the Internet (router or firewall): no service limits
+   failed attempts.
+4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 11 files into
    `deploy/secrets/swarm/` (ignored by Git). The database password, the database URL and the
    tokens are generated once. The validated keys are copied from `deploy/secrets/`, where
    `tempo_bmc_partner_key`, `tempo_gcp_credentials` and `coachbox_imap_password`
@@ -179,7 +182,7 @@ to mount.
    (no value is displayed; existing secrets are kept): `tempo_owner_db_password`,
    `tempo_owner_database_url`, `tempo_api_token`, `tempo_calendar_token`,
    `tempo_bmc_partner_key`, `tempo_gcp_credentials`, `coachbox_imap_password`,
-   `tempo_lia_token`, `lia_ha_token` and `lia_coachbox_token`. There is a
+   `tempo_lia_token`, `lia_ha_token`, `lia_coachbox_token` and `coachbox_ha_token`. There is a
    single PostgreSQL role, `tempo_owner`, which owns the schema: `migrate`, `api` and `worker`
    receive `tempo_owner_database_url` under the name `tempo_database_url`. This role is a
    superuser in the official image (an accepted choice, decision 13 in Tempo's
@@ -192,8 +195,8 @@ to mount.
    template `deploy/.env.example`): `TEMPO_VERSION` (the `X.Y.Z` release to deploy), `LIA_VERSION`,
    `TEMPO_VERTEX_PROJECT_ID`, `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`,
    `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`; optionally `TEMPO_REGISTRY`
-   (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) and `LIA_PORT` (default
-   `18001`). A missing value blocks the
+   (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`), `LIA_PORT` (default
+   `18001`) and `COACHBOX_PORT` (default `18002`). A missing value blocks the
    deployment and names the variable. *Deploy the stack*.
 6. **First start**: `migrate` creates the schema. `routing-update` downloads the GTFS and OSM
    data (about 1 GB), then `routing` imports the graph (about 4 min; its health stays "starting"
@@ -316,6 +319,10 @@ to mount.
     then add the coachbox integration: URL `http://<server IP>:18002`, token =
     `deploy/secrets/swarm/coachbox_ha_token`, "Verify SSL certificate" unchecked. **Rollback**:
     the former `deploy/stack.yml` and `COACHBOX_VERSION`; remove the integration.
+17. **Lia 0.1.2** (Lia's card opens with the person's earlier messages): first *Update the
+    stack* with `LIA_VERSION=0.1.2` and check that `tempo_lia` is healthy, then update the Lia
+    integration to v0.1.2 in HACS and restart Home Assistant (with Lia 0.1.1 the card cannot
+    read the history). **Rollback**: the integration v0.1.1 in HACS, then `LIA_VERSION=0.1.1`.
 
 ## Backups
 

@@ -52,15 +52,8 @@ async def ws_history(
 ) -> None:
     """The messages of the connected person that Lia remembers: what the card shows when it
     opens (Assist's dialog shows none)."""
-    entries: list[LiaConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
-    if not entries:
-        connection.send_error(msg["id"], "not_loaded", "Lia is not set up")
-        return
-    try:
-        messages = await entries[0].runtime_data.history(connection.user.id)
-    except LiaError as err:
-        connection.send_error(msg["id"], "lia_unavailable", str(err))
-        return
+    entry: LiaConfigEntry = hass.config_entries.async_loaded_entries(DOMAIN)[0]
+    messages = await entry.runtime_data.history(connection.user.id)
     connection.send_result(msg["id"], {"messages": messages})
 
 

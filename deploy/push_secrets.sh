@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create the ten Swarm secrets of the stack (coachbox's mailbox password and Lia's tokens included) on the
+# Create the eleven Swarm secrets of the stack (coachbox's mailbox password and Lia's tokens included) on the
 # server, over SSH.
 #   sh deploy/push_secrets.sh <ssh-host>
 # Values come from deploy/secrets/swarm/ (python deploy/make_swarm_secrets.py) and travel only
