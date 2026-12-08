@@ -35,9 +35,10 @@ request, with the versions of `deploy/.env.example`:
 
 - `docker stack config`: the stack as Docker Swarm reads it;
 - `tests/contract/check_stack.py`: it runs each image (`tempo-backend`, `coachbox`) without
-  network, reads its settings classes, and checks that every `TEMPO_*` or `COACHBOX_*` variable
-  is a setting of the service, that every mounted secret is declared and read by the service, and
-  that every required setting is supplied;
+  network, reads the settings classes of `api`, `worker`, `migrate` and `coachbox` (not yet the
+  relay and the routing update), and checks for these services that every `TEMPO_*` or
+  `COACHBOX_*` variable is one of their settings, that every mounted secret is read, and
+  that every required setting is supplied, and that `api` reaches MOTIS;
 - that the scripts parse.
 
 Locally, with Docker: `python3 tests/contract/check_stack.py` (another version:
@@ -87,7 +88,8 @@ to mount.
    superuser in the official image (an accepted choice, decision 13 in Tempo's
    [ARCHITECTURE.md](https://github.com/mtx26/Tempo/blob/main/ARCHITECTURE.md): personal use,
    database never published). Coming from a Tempo checkout (up to Tempo 0.13.0 the stack lived
-   there): move its `deploy/secrets/` folder into this repository's `deploy/`.
+   there): copy its three validated keys above and its `deploy/secrets/swarm/` folder into this
+   repository's `deploy/secrets/`; Tempo's development stack keeps using the keys there.
 5. **Stack**: *Stacks > Add stack*, name `tempo`, *Web editor* = content of `deploy/stack.yml`,
    *Environment variables* (values in `deploy/.env`, ignored by Git, copied from the commented
    template `deploy/.env.example`): `TEMPO_VERSION` (the `X.Y.Z` release to deploy),
@@ -105,8 +107,8 @@ to mount.
    `deploy/secrets/swarm/tempo_api_token`, "Verify SSL certificate" unchecked (internal network),
    then the phone's `device_tracker`. Then, in the integration options (*Configure*), paste the
    university timetable iCal URL (https).
-8. **Upgrade**: take a backup, then *Update the stack* with the new `TEMPO_VERSION` (stop-first,
-   automatic rollback if the start fails). Update `deploy/.env.example` here too: the CI checks
+8. **Upgrade**: once the `vX.Y.Z` release of Tempo is published, take a backup, then *Update
+   the stack* with the new `TEMPO_VERSION` (stop-first, automatic rollback if the start fails). Update `deploy/.env.example` here too: the CI checks
    the stack against the images of its versions.
    **Rolling back to a version with an older schema**: first downgrade the schema with the
    **newer** image (the only one that knows its migrations), then deploy the older version:

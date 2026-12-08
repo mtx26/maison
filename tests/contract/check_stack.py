@@ -5,19 +5,20 @@ its pydantic settings class. This check runs each image and asks it for its sett
 them with the stack as Docker reads it (``docker compose config``):
 
 - every variable with the prefix of the service (``TEMPO_``, ``COACHBOX_``) is a field it reads;
-- every mounted secret is declared by the stack and is a file the service reads
+- every mounted secret is a file the service reads
   (``/run/secrets/<prefix><field>``, or a field whose default is such a path);
-- every required field has its variable or its secret.
+- every required field has its variable or its secret;
+- ``api`` reaches MOTIS (``TEMPO_MOTIS_URL``), optional for its settings.
 
-The versions are those of the environment (``TEMPO_VERSION``, ``COACHBOX_VERSION``...), by default
-the ones of ``deploy/.env.example``. Python standard library and Docker only.
+The variables are those of ``deploy/.env.example`` (image versions included), overridden by the
+environment (``TEMPO_VERSION=X.Y.Z``...); ``deploy/.env`` is not read. Python standard library and
+Docker only.
 
     python tests/contract/check_stack.py [--env-file deploy/.env.example]
 """
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -32,6 +33,8 @@ SETTINGS = {
 }
 """Service of the stack -> its settings class in its image (``module:Class``)."""
 
+ROUTING = "http://routing:8080"
+"""MOTIS in the stack: optional for the settings, but without it the plans have no trips."""
 SECRETS_DIR = "/run/secrets/"
 DESCRIBE = """
 import importlib, json, sys
@@ -51,26 +54,19 @@ print(json.dumps(out))
 """
 
 
-def read_env(path: Path) -> dict[str, str]:
-    values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip() and not line.lstrip().startswith("#") and "=" in line:
-            name, value = line.split("=", 1)
-            values[name.strip()] = value.strip()
-    return values
-
-
-def run(command: list[str], env: dict[str, str] | None = None) -> dict:
+def run(command: list[str]) -> dict:
     """The JSON printed by ``command``; its error output, and exit 1, if it fails."""
-    done = subprocess.run(command, env=env, capture_output=True, text=True)
+    done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
         sys.exit(f"FAULT {' '.join(command[:2])}: {done.stderr.strip()}")
     return json.loads(done.stdout)
 
 
-def stack(env: dict[str, str]) -> dict:
+def stack(env_file: Path) -> dict:
+    """The stack as Docker reads it; an undeclared secret already fails here."""
     return run(
-        ["docker", "compose", "-p", "stack", "-f", str(STACK), "config", "--format", "json"], env
+        ["docker", "compose", "-p", "stack", "--env-file", str(env_file), "-f", str(STACK),
+         "config", "--format", "json"]
     )
 
 
@@ -84,12 +80,13 @@ def describe(image: str, specs: list[str]) -> dict:
 def check(config: dict, settings: dict[str, dict]) -> list[str]:
     """The faults of the stack against the settings of each service (empty: the contract holds)."""
     faults = []
-    declared = set(config.get("secrets") or {})
     for service, spec in SETTINGS.items():
         if service not in config["services"]:
             faults.append(f"{service}: absent from the stack")
             continue
         definition = config["services"][service]
+        if not definition.get("secrets"):
+            faults.append(f"{service}: mounts no secret")
         described = settings[spec]
         prefix = described["prefix"].upper()
         fields = {f"{prefix}{field}".lower() for field in described["fields"]}
@@ -97,12 +94,12 @@ def check(config: dict, settings: dict[str, dict]) -> list[str]:
         environment = definition.get("environment") or {}
         mounted = []
         for secret in definition.get("secrets") or []:
-            target = Path(secret.get("target") or secret["source"]).name
+            # compose writes the short form as /run/secrets/<name> and keeps an explicit target
+            target = (secret.get("target") or secret["source"]).removeprefix(SECRETS_DIR)
             mounted.append(target)
-            if secret["source"] not in declared:
-                faults.append(f"{service}: mounts {secret['source']}, absent from `secrets`")
             if target not in readable:
-                faults.append(f"{service}: mounts {SECRETS_DIR}{target}, which {spec} does not read")
+                path = target if target.startswith("/") else SECRETS_DIR + target
+                faults.append(f"{service}: mounts {path}, which {spec} does not read")
         for variable in environment:
             if prefix and variable.upper().startswith(prefix) and variable.lower() not in fields:
                 faults.append(f"{service}: passes {variable}, which {spec} does not read")
@@ -110,6 +107,9 @@ def check(config: dict, settings: dict[str, dict]) -> list[str]:
         for field in described["required"]:
             if f"{prefix}{field}".lower() not in supplied:
                 faults.append(f"{service}: lacks {prefix}{field.upper()} (required by {spec})")
+    api = config["services"].get("api", {}).get("environment") or {}
+    if api.get("TEMPO_MOTIS_URL") != ROUTING:
+        faults.append(f"api: TEMPO_MOTIS_URL is not {ROUTING} (without it, plans have no trips)")
     return faults
 
 
@@ -117,8 +117,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--env-file", type=Path, default=ROOT / "deploy" / ".env.example")
     args = parser.parse_args()
-    env = {**read_env(args.env_file), **os.environ}
-    config = stack(env)
+    config = stack(args.env_file)
     by_image: dict[str, list[str]] = {}
     for service, spec in SETTINGS.items():
         if service in config["services"]:
