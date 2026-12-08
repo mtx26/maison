@@ -20,6 +20,11 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.9",
 ]
+# Tempo's package, for the tests against a real Tempo (tests/test_with_tempo.py).
+tempo = ["tempo-backend"]
+
+[tool.uv.sources]
+tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.14.0", subdirectory = "backend" }
 
 [build-system]
 requires = ["hatchling"]
@@ -47,3 +52,7 @@ strict = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["tempo.*"]  # Tempo's package (group tempo) has no py.typed marker
+ignore_missing_imports = true
