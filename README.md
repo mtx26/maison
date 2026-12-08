@@ -284,8 +284,11 @@ to mount.
     certificate" unchecked. In its options, choose the Gemini model. In *Settings > Voice
     assistants*, choose « Lia » as the conversation agent of the pipeline. Optionally add a
     dashboard card of type `custom:lia-card`. Tempo's agent keeps working during the week of
-    coexistence; its history can be copied into Lia once (`python -m lia.import_history`, see
-    [Lia](#lia)). **Rollback**: choose Tempo's agent again in the pipeline; *Update the stack*
+    coexistence. Its history (the table `conversation_turn`: one user, the recent days) can be
+    copied once into the memory of the Home Assistant user who talks to Lia (*Settings > People
+    > Users*, the user's ID, advanced mode):
+    `docker exec -i $(docker ps -qf name=tempo_postgres) psql -U tempo_owner -d tempo -At -c "SELECT json_build_object('role', role, 'content', content, 'created_at', created_at) FROM conversation_turn ORDER BY created_at" | docker exec -i $(docker ps -qf name=tempo_lia) python -m lia.import_history <user ID>`
+    (it prints how many messages were added; run twice, it adds nothing). **Rollback**: choose Tempo's agent again in the pipeline; *Update the stack*
     with the former `deploy/stack.yml` and `TEMPO_VERSION` (schema first, step 8); the
     `lia-data` volume and the two secrets can stay or be removed.
 
