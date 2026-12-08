@@ -1,6 +1,6 @@
 [project]
 name = "lia-homeassistant"
-version = "0.1.4"
+version = "0.1.5"
 description = "Development environment for the Lia Home Assistant integration (not a package)"
 requires-python = ">=3.13.2,<3.14"
 

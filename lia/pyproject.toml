@@ -1,6 +1,6 @@
 [project]
 name = "lia"
-version = "0.1.4"
+version = "0.1.5"
 description = "Lia: the home's conversational assistant (Gemini), using the services of the home through their MCP servers."
 license = "MIT"
 requires-python = ">=3.13,<3.14"
