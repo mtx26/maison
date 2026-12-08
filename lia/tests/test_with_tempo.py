@@ -134,6 +134,10 @@ def test_a_change_is_previewed_then_applied_after_yes(tempo: str, tmp_path: Path
     assert chat.tools is not None and chat.tools.first == frozenset({"decide_proposal"})
     assert chat.model == "gemini-x"
     assert "campus" not in places(tempo)
+    (block,) = preview["display"]  # Tempo's block for Lia's card, labelled with its server
+    assert (block["element"], block["server"]) == ("tempo-plan-preview", "tempo")
+    assert block["data"]["proposal_id"] == preview["proposal_id"]
+    assert [a["say"] for a in block["actions"]] == ["oui", "non"]
 
     chat.steps += [
         calls(("decide_proposal", {"proposal_id": preview["proposal_id"], "approve": True})),

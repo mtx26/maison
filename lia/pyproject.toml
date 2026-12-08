@@ -27,7 +27,7 @@ tempo = ["tempo-backend"]
 default-groups = ["dev", "tempo"]
 
 [tool.uv.sources]
-tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.14.0", subdirectory = "backend" }
+tempo-backend = { git = "https://github.com/mtx26/Tempo", tag = "v0.15.0", subdirectory = "backend" }
 
 [build-system]
 requires = ["hatchling"]
