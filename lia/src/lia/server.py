@@ -256,7 +256,8 @@ def shown(reply: Reply, servers: list[str], more: Sequence[dict[str, Any]] = ())
 
 IDENTITY = (
     "Tu es Lia, l'assistant de la maison. Tu aides la personne avec les services ci-dessous, par "
-    "leurs outils ; leurs consignes s'appliquent à ces services. Présente-toi comme Lia."
+    "leurs outils ; leurs consignes s'appliquent à ces services. Ne te présente pas à "
+    "chaque réponse."
 )
 """Who the model is: Lia, whatever the services (each describes itself, not the assistant)."""
 
