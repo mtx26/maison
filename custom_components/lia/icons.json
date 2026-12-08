@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "conversation": {
+      "assistant": {
+        "default": "mdi:message-text"
+      }
+    }
+  }
+}

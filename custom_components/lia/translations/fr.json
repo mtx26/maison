@@ -1,0 +1,75 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connexion à Lia",
+        "description": "Saisissez l'URL interne de Lia et son jeton pour Home Assistant.",
+        "data": {
+          "url": "URL de Lia",
+          "api_token": "Jeton",
+          "verify_ssl": "Vérifier le certificat SSL"
+        },
+        "data_description": {
+          "url": "Par exemple http://lia:8000. N'exposez jamais Lia publiquement.",
+          "api_token": "Jeton de Lia pour Home Assistant (secret lia_ha_token).",
+          "verify_ssl": "À désactiver seulement pour un certificat auto-signé sur un réseau de confiance."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Jeton de Lia refusé",
+        "description": "Le jeton de {url} a été refusé. Saisissez un nouveau jeton.",
+        "data": {
+          "api_token": "Jeton"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Lia est injoignable.",
+      "invalid_auth": "Le jeton a été refusé.",
+      "invalid_url": "Saisissez une URL http ou https.",
+      "unknown": "Réponse inattendue de Lia."
+    },
+    "abort": {
+      "already_configured": "Cette instance de Lia est déjà configurée.",
+      "reauth_successful": "Le jeton a été mis à jour."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lia",
+        "description": "Modèle Gemini utilisé par Lia. Lia teste le modèle avant de l'utiliser.",
+        "data": {
+          "llm_model": "Modèle d'IA"
+        },
+        "data_description": {
+          "llm_model": "Modèles Gemini disponibles dans le projet Google Cloud."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Lia est injoignable.",
+      "invalid_auth": "Le jeton a été refusé.",
+      "model_unavailable": "Ce modèle n'est pas utilisable par le projet Google Cloud."
+    },
+    "abort": {
+      "cannot_connect": "Lia est injoignable.",
+      "llm_disabled": "Gemini n'est pas configuré sur Lia (Vertex AI)."
+    }
+  },
+  "entity": {
+    "conversation": {
+      "assistant": {
+        "name": "Assistant"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Lia a refusé le jeton."
+    },
+    "cannot_connect": {
+      "message": "Lia est injoignable : {error}"
+    }
+  }
+}

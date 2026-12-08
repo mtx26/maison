@@ -51,3 +51,36 @@ jobs:
         run: uv run pytest -ra
       - name: Image builds
         run: docker build -t lia:ci .
+
+  hassfest:
+    name: hassfest (Lia integration)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    name: HACS (Lia integration)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # Installed as a HACS custom repository: no GitHub topics, no default-store check.
+          ignore: "topics"
+
+  integration:
+    name: Lia integration (lint, types, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: homeassistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.13
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check . ../custom_components
+      - run: uv run --frozen ruff format --check . ../custom_components
+      - run: uv run --frozen mypy
+      - run: uv run --frozen pytest -q

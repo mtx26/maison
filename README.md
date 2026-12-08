@@ -29,6 +29,8 @@ created from files that Git ignores, and the variables of the stack come from `d
 | [`deploy/backup/restore_drill.sh`](deploy/backup/restore_drill.sh) | Restore drill of the daily backup. |
 | [`tests/contract/check_stack.py`](tests/contract/check_stack.py) | Contract between the stack and the images it runs. |
 | [`lia/`](lia) | Lia, the conversational assistant: its Python project, tests and image. |
+| [`custom_components/lia/`](custom_components/lia), [`hacs.json`](hacs.json) | Home Assistant integration (HACS) that brings Lia into Assist. |
+| [`homeassistant/`](homeassistant) | Test project of that integration (pytest, Ruff, mypy). |
 
 ## Lia
 
@@ -62,6 +64,18 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   scripted) run with `LIA_TEST_DATABASE_URL` (a PostgreSQL where a
   database can be created); skipped otherwise.
 
+### Home Assistant integration
+
+The integration `lia` (HACS, this repository as a custom repository) adds a conversation agent
+« Lia » to Assist. Its configuration asks Lia's URL and token (`lia_ha_token`); it checks them
+with `GET /v1/llm` and asks the token again when Lia refuses it. Each message goes to
+`POST /v1/conversation` with an idempotency key (one retry on a dropped connection, same key).
+When a reply changed something or holds a proposal, it refreshes the entities of the Tempo
+integration (`homeassistant.update_entity`). The options choose the Gemini model
+(`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
+Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,
+`uv run ruff check . ../custom_components/lia`, `uv run mypy`, `uv run pytest`.
+
 ## Checks
 
 The CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks, on each push and pull
@@ -74,6 +88,8 @@ request, with the versions of `deploy/.env.example`:
   `COACHBOX_*` variable is one of their settings, that every mounted secret is read, and
   that every required setting is supplied, and that `api` reaches MOTIS;
 - that the scripts parse.
+- Lia (`lia/`) and its Home Assistant integration: their checks, hassfest and the HACS
+  validation.
 
 Locally, with Docker: `python3 tests/contract/check_stack.py` (another version:
 `TEMPO_VERSION=X.Y.Z python3 tests/contract/check_stack.py`).

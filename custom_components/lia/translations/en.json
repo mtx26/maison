@@ -1,0 +1,75 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Lia",
+        "description": "Enter the internal URL of Lia and its token for Home Assistant.",
+        "data": {
+          "url": "Lia URL",
+          "api_token": "Token",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "url": "For example http://lia:8000. Never expose Lia publicly.",
+          "api_token": "Lia's token for Home Assistant (secret lia_ha_token).",
+          "verify_ssl": "Disable only for a self-signed certificate on a trusted network."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Lia token rejected",
+        "description": "The token for {url} was rejected. Enter a new token.",
+        "data": {
+          "api_token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach Lia.",
+      "invalid_auth": "The token was rejected.",
+      "invalid_url": "Enter an http or https URL.",
+      "unknown": "Unexpected answer from Lia."
+    },
+    "abort": {
+      "already_configured": "This Lia is already configured.",
+      "reauth_successful": "The token was updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lia",
+        "description": "Gemini model used by Lia. Lia tests the model before using it.",
+        "data": {
+          "llm_model": "AI model"
+        },
+        "data_description": {
+          "llm_model": "Gemini models available in the Google Cloud project."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach Lia.",
+      "invalid_auth": "The token was rejected.",
+      "model_unavailable": "This model cannot be used by the Google Cloud project."
+    },
+    "abort": {
+      "cannot_connect": "Cannot reach Lia.",
+      "llm_disabled": "Gemini is not configured on Lia (Vertex AI)."
+    }
+  },
+  "entity": {
+    "conversation": {
+      "assistant": {
+        "name": "Assistant"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Lia rejected the token."
+    },
+    "cannot_connect": {
+      "message": "Cannot reach Lia: {error}"
+    }
+  }
+}
