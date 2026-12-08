@@ -293,11 +293,11 @@ to mount.
     (it prints how many messages were added; run twice, it adds nothing). **Rollback**: choose Tempo's agent again in the pipeline; *Update the stack*
     with the former `deploy/stack.yml` and `TEMPO_VERSION` (schema first, step 8); the
     `lia-data` volume and the two secrets can stay or be removed.
-15. **coachbox in Lia** (coachbox 0.2.0 or later: the coach's sessions and a pass on request in
-    the conversation). Run `make_swarm_secrets.py` and `push_secrets.sh`: they add
-    `lia_coachbox_token`. *Update the stack* with the new `deploy/stack.yml` and the new
-    `COACHBOX_VERSION`. Check that `tempo_coachbox` and `tempo_lia` are healthy. **Rollback**:
-    the former `deploy/stack.yml` and `COACHBOX_VERSION`; coachbox without the secret serves
+15. **coachbox in Lia** (coachbox 0.2.0 and Lia 0.1.1 or later: the coach's sessions and a pass
+    on request in the conversation; Lia 0.1.1 says in its reply when coachbox changed something). Run `make_swarm_secrets.py` and `push_secrets.sh`: they add
+    `lia_coachbox_token`. *Update the stack* with the new `deploy/stack.yml`, the new
+    `COACHBOX_VERSION` and `LIA_VERSION`. Check that `tempo_coachbox` and `tempo_lia` are healthy. **Rollback**:
+    the former `deploy/stack.yml`, `COACHBOX_VERSION` and `LIA_VERSION`; coachbox without the secret serves
     nothing.
 
 ## Backups
