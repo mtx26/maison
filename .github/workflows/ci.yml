@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # lia-vX.Y.Z: Lia's image ghcr.io/<owner>/lia:X.Y.Z (the version to pin: LIA_VERSION).
+    tags: ["lia-v*"]
   pull_request:
   workflow_dispatch:
 
@@ -52,6 +54,36 @@ jobs:
       - name: Image builds
         run: docker build -t lia:ci .
 
+  lia-image:
+    name: Image lia
+    needs: lia
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/lia-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/lia
+          tags: |
+            type=match,pattern=lia-v(\d+\.\d+\.\d+),group=1
+            type=sha,format=short
+      - uses: docker/build-push-action@v6
+        with:
+          context: lia
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
   hassfest:
     name: hassfest (Lia integration)
     runs-on: ubuntu-latest
@@ -67,8 +99,7 @@ jobs:
         with:
           category: integration
           # Installed as a HACS custom repository: no GitHub topics, no default-store check.
-          # No licence chosen yet for this repository (the owner's decision): check skipped until then.
-          ignore: "topics license"
+          ignore: "topics"
 
   integration:
     name: Lia integration (lint, types, tests)
