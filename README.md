@@ -97,6 +97,9 @@ response): the integration of each service acts on its own, such as Tempo's, whi
 entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline.
+Its versions are the `vX.Y.Z` releases of this repository (the CI publishes one for each
+`vX.Y.Z` tag equal to the `version` of `custom_components/lia/manifest.json`): HACS shows and
+offers them instead of a commit. The `lia-vX.Y.Z` tags are those of Lia's image.
 
 The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`, no
 resource to declare): « Lia » in the card picker (*Add card*), or `type: custom:lia-card`

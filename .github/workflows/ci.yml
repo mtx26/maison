@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     # lia-vX.Y.Z: Lia's image ghcr.io/<owner>/lia:X.Y.Z (the version to pin: LIA_VERSION).
-    tags: ["lia-v*"]
+    # vX.Y.Z: release of the Lia integration (the version HACS shows), = its manifest.json.
+    tags: ["lia-v*", "v*"]
   pull_request:
   workflow_dispatch:
 
@@ -119,3 +120,18 @@ jobs:
       - run: uv run --frozen ruff format --check . ../custom_components
       - run: uv run --frozen mypy
       - run: uv run --frozen pytest -q
+
+  release:
+    name: Lia integration release (HACS)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [hassfest, hacs, integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the integration's version
+        run: test "v$(jq -r .version custom_components/lia/manifest.json)" = "$GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" --title "Lia integration $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
