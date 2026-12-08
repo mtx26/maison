@@ -62,11 +62,12 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   model's text). Tools marked `lia/first` run first; a budget of 60 s without a new model call,
   an answer cut or empty, ends the turn. One message at a time per person (a lock in memory: one
   replica).
-  `changed`: the leading server's reply says so, or a plain call did (its `_meta`
-  `lia/changed`). Known limits with several servers (failures are rare: not handled, the
-  owner's choice of 08/12): a failure after a plain call says nothing was changed although the plain server may have changed something; a
-  network failure of any server during the message ends the whole message (503); servers are
-  connected one after another, each within `LIA_CALL_TIMEOUT_SECONDS`; plain calls carry no user.
+  `changed`: the leading server's reply says so, or a plain call did (its `_meta` `lia/changed`).
+  Known limits with several servers (failures are rare: not handled, the owner's choice of 08/12):
+  a failure after a plain call says nothing was changed although the plain server may have changed
+  something; a network failure of any server during the message ends the whole message (503);
+  servers are connected one after another, each within `LIA_CALL_TIMEOUT_SECONDS`; plain calls
+  carry no user.
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
   Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
   person's last 40 messages, each with its answer, are given back to the model; messages older
@@ -137,7 +138,7 @@ The settings of Tempo's images (`TEMPO_*` variables and `tempo_*` secrets) are d
 | Setting | Service | Purpose |
 |---|---|---|
 | `TEMPO_VERSION`, `TEMPO_REGISTRY` (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) | all Tempo services | Release of the `tempo-backend` and `tempo-routing` images; their registry; port published by `api` on the node. |
-| `LIA_VERSION`, `LIA_PORT` (default `18001`), secrets `tempo_lia_token` and `lia_ha_token` | lia (and api) | Release of the `lia` image; port published by `lia` on the node, for Home Assistant. `LIA_SERVERS` is set in the stack (`tempo`: `http://api:8000/mcp`); Tempo's `tempo_lia_token` is mounted in `api` and, as `lia_tempo_token`, in `lia`; `lia_ha_token` is the token of Lia's Home Assistant integration; `tempo_gcp_credentials` is mounted as `lia_gcp_credentials` (Gemini, project `TEMPO_VERTEX_PROJECT_ID`). |
+| `LIA_VERSION`, `LIA_PORT` (default `18001`), secrets `tempo_lia_token`, `lia_ha_token` and `lia_coachbox_token` | lia (and api, coachbox) | Release of the `lia` image; port published by `lia` on the node, for Home Assistant. `LIA_SERVERS` is set in the stack (`tempo`: `http://api:8000/mcp`, `coachbox`: `http://coachbox:8000/mcp`); Tempo's `tempo_lia_token` is mounted in `api` and, as `lia_tempo_token`, in `lia`; `lia_coachbox_token` in `lia` and, as `coachbox_lia_token`, in `coachbox`; `lia_ha_token` is the token of Lia's Home Assistant integration; `tempo_gcp_credentials` is mounted as `lia_gcp_credentials` (Gemini, project `TEMPO_VERTEX_PROJECT_ID`). |
 | `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`, `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`, secret `coachbox_imap_password` | coachbox | Coach e-mail service (see the coachbox README): image version; IMAP mailbox, read in read-only mode; exact address of the coach; receiving server whose DMARC/DKIM verdict alone is trusted (first word of its `Authentication-Results` header, for example `mx.google.com`); ISO 8601 date-time with time zone before which no sent e-mail is read (mandatory in the stack: the time Tempo without e-mails was deployed, see [step 12](#swarm-deployment-portainer); an empty value prevents coachbox from starting); application password of the mailbox. The stack also gives it `COACHBOX_TEMPO_URL` (`http://api:8000`), `tempo_api_token` mounted as `coachbox_tempo_token`, `TEMPO_VERTEX_PROJECT_ID`, and `tempo_gcp_credentials` mounted as `coachbox_gcp_credentials`. |
 
 ## Swarm deployment (Portainer)
@@ -161,7 +162,7 @@ to mount.
    `api` publishes a single port on the node, `TEMPO_API_PORT` (default `18000`, `host` mode).
    The integration uses `http://<server IP>:18000`; the token is mandatory. Do not open this port
    to the Internet (router or firewall): Tempo has no limit on failed attempts.
-4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 9 files into
+4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 10 files into
    `deploy/secrets/swarm/` (ignored by Git). The database password, the database URL and the
    tokens are generated once. The validated keys are copied from `deploy/secrets/`, where
    `tempo_bmc_partner_key`, `tempo_gcp_credentials` and `coachbox_imap_password`
@@ -170,7 +171,7 @@ to mount.
    (no value is displayed; existing secrets are kept): `tempo_owner_db_password`,
    `tempo_owner_database_url`, `tempo_api_token`, `tempo_calendar_token`,
    `tempo_bmc_partner_key`, `tempo_gcp_credentials`, `coachbox_imap_password`,
-   `tempo_lia_token` and `lia_ha_token`. There is a
+   `tempo_lia_token`, `lia_ha_token` and `lia_coachbox_token`. There is a
    single PostgreSQL role, `tempo_owner`, which owns the schema: `migrate`, `api` and `worker`
    receive `tempo_owner_database_url` under the name `tempo_database_url`. This role is a
    superuser in the official image (an accepted choice, decision 13 in Tempo's
@@ -292,6 +293,12 @@ to mount.
     (it prints how many messages were added; run twice, it adds nothing). **Rollback**: choose Tempo's agent again in the pipeline; *Update the stack*
     with the former `deploy/stack.yml` and `TEMPO_VERSION` (schema first, step 8); the
     `lia-data` volume and the two secrets can stay or be removed.
+15. **coachbox in Lia** (coachbox 0.2.0 or later: the coach's sessions and a pass on request in
+    the conversation). Run `make_swarm_secrets.py` and `push_secrets.sh`: they add
+    `lia_coachbox_token`. *Update the stack* with the new `deploy/stack.yml` and the new
+    `COACHBOX_VERSION`. Check that `tempo_coachbox` and `tempo_lia` are healthy. **Rollback**:
+    the former `deploy/stack.yml` and `COACHBOX_VERSION`; coachbox without the secret serves
+    nothing.
 
 ## Backups
 

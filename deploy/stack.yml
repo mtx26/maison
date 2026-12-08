@@ -124,7 +124,9 @@ services:
     <<: *hardening
     # Independent service (repository coachbox): reads the coach's e-mails (read-only, one
     # sender, DMARC/DKIM verified by COACHBOX_AUTHSERV_ID), Gemini reads them, the sessions go
-    # to the API with the API token (source coach). Its state: the volume /state.
+    # to the API with the API token (source coach). Its state: the volume /state. It serves Lia
+    # (MCP, port 8000 in the stack's network: the coach's sessions, a pass on request) with
+    # Lia's token lia_coachbox_token, mounted as coachbox_lia_token.
     image: ghcr.io/mtx26/coachbox:${COACHBOX_VERSION:?set COACHBOX_VERSION}
     environment:
       COACHBOX_IMAP_HOST: ${COACHBOX_IMAP_HOST:?set COACHBOX_IMAP_HOST}
@@ -141,6 +143,7 @@ services:
       - coachbox_imap_password
       - {source: tempo_api_token, target: coachbox_tempo_token}
       - {source: tempo_gcp_credentials, target: coachbox_gcp_credentials}
+      - {source: lia_coachbox_token, target: coachbox_lia_token}
     volumes: [coachbox-state:/state, {type: tmpfs, target: /tmp}]
     networks: [egress]
     deploy:
@@ -151,14 +154,16 @@ services:
     <<: *hardening
     # Lia (this repository, lia/): the conversation of Assist with Gemini, using the services
     # through their MCP servers (LIA_SERVERS, JSON name -> URL; token of each: lia_<name>_token).
-    # Tempo: http://api:8000/mcp, with Tempo's tempo_lia_token mounted as lia_tempo_token.
+    # Tempo: http://api:8000/mcp, with Tempo's tempo_lia_token mounted as lia_tempo_token;
+    # coachbox: http://coachbox:8000/mcp, with lia_coachbox_token.
     image: ${TEMPO_REGISTRY:-ghcr.io/mtx26}/lia:${LIA_VERSION:?set LIA_VERSION}
     environment:
-      LIA_SERVERS: '{"tempo": "http://api:8000/mcp"}'
+      LIA_SERVERS: '{"tempo": "http://api:8000/mcp", "coachbox": "http://coachbox:8000/mcp"}'
       LIA_VERTEX_PROJECT_ID: ${TEMPO_VERTEX_PROJECT_ID:?set TEMPO_VERTEX_PROJECT_ID}
     secrets:
       - lia_ha_token
       - {source: tempo_lia_token, target: lia_tempo_token}
+      - lia_coachbox_token
       - {source: tempo_gcp_credentials, target: lia_gcp_credentials}
     # Its SQLite database (history of the conversations, model chosen).
     volumes: [lia-data:/data, {type: tmpfs, target: /tmp}]
@@ -287,6 +292,7 @@ secrets:
   coachbox_imap_password: {external: true}
   tempo_lia_token: {external: true}
   lia_ha_token: {external: true}
+  lia_coachbox_token: {external: true}
 
 volumes:
   pgdata: {}
