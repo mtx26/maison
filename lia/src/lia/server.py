@@ -240,7 +240,10 @@ class Message:
         )
 
     def shown(self, reply: Reply) -> Reply:
-        return shown(reply, self.servers, self._display)
+        """The reply with the servers and blocks of the turn; ``changed`` also when a plain
+        call changed something (the leading server knows only its own changes)."""
+        changed = bool(reply.get("changed")) or self._changed
+        return shown({**reply, "changed": changed}, self.servers, self._display)
 
 
 def shown(reply: Reply, servers: list[str], more: Sequence[dict[str, Any]] = ()) -> Reply:

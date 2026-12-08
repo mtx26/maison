@@ -182,3 +182,20 @@ def test_a_server_whose_tools_cannot_be_listed_is_skipped(tmp_path: Path) -> Non
     assert chat.tools is not None
     assert "Services injoignables pour ce message : coach, away." in chat.tools.instructions
     assert reply["servers"] == ["planner"]
+
+
+def test_a_change_by_a_plain_server_is_in_the_reply(tmp_path: Path) -> None:
+    """The leading server changed nothing, the coach did: the reply says something changed (Home
+    Assistant then tells the integrations of the turn's servers)."""
+
+    class Unchanged(LeadTurn):
+        async def finish(self, text: str, said: list[str]) -> dict[str, Any]:
+            return {"reply": text, "changed": False, "status": "completed"}
+
+    class QuietLead(Lead):
+        async def start(self, text: str, *rest: Any) -> LeadTurn:
+            return Unchanged(text)
+
+    chat = ScriptedChat(calls(("session", {})), says("Séance ajoutée."))
+    reply = say(lia(tmp_path, chat, {"planner": QuietLead(), "coach": Plain()}), "Relis mes mails")
+    assert reply["changed"] is True and reply["servers"] == ["planner", "coach"]

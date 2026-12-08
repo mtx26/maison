@@ -62,9 +62,9 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   model's text). Tools marked `lia/first` run first; a budget of 60 s without a new model call,
   an answer cut or empty, ends the turn. One message at a time per person (a lock in memory: one
   replica).
-  Limits with several servers (not met while Tempo is the only one): `changed` is the leading
-  server's (a plain call's change is in it only without a leading server); a failure after a
-  plain call says nothing was changed although the plain server may have changed something; a
+  `changed`: the leading server's reply says so, or a plain call did (its `_meta`
+  `lia/changed`). Known limits with several servers (failures are rare: not handled, the
+  owner's choice of 08/12): a failure after a plain call says nothing was changed although the plain server may have changed something; a
   network failure of any server during the message ends the whole message (503); servers are
   connected one after another, each within `LIA_CALL_TIMEOUT_SECONDS`; plain calls carry no user.
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
