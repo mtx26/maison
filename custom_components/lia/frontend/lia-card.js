@@ -3,7 +3,8 @@
 // (block.element), else by its text; an action says its words in the conversation (the actions
 // of earlier replies are disabled once a new message is sent).
 // Messages go through Assist (conversation/process, Lia's agent); a reply's blocks come with it
-// (speech extra_data.display).
+// (speech extra_data.display). When it opens, it shows the person's earlier messages that Lia
+// remembers (lia/history), text only: Assist's dialog shows none.
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
 
@@ -11,6 +12,7 @@ class LiaCard extends HTMLElement {
   setConfig(config) {
     this._config = { title: "Lia", ...config, agent_id: config.agent_id || DEFAULT_AGENT };
     this._messages = [];
+    this._historyAsked = false;
     this._conversationId = null;
     this._elements = [];
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -20,6 +22,22 @@ class LiaCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     for (const element of this._elements) element.hass = hass;
+    if (!this._historyAsked) {
+      this._historyAsked = true;
+      this._showHistory();
+    }
+  }
+
+  async _showHistory() {
+    const { messages } = await this._hass.callWS({ type: "lia/history" });
+    const earlier = (messages || []).map((message) => ({
+      role: message.role === "user" ? "user" : "assistant",
+      text: message.content,
+      display: [],
+    }));
+    this._messages.unshift(...earlier);
+    this._log.prepend(...earlier.map((message) => this._render(message)));
+    this._log.scrollTop = this._log.scrollHeight;
   }
 
   getCardSize() {

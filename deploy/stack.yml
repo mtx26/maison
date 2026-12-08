@@ -11,6 +11,8 @@
 #            Assistant running with host networking; bearer token required
 #   lia      publishes ONE port on the node (LIA_PORT, default 18001, mode host) for Home
 #            Assistant's Assist agent; bearer token required. Reaches api's and coachbox's /mcp (egress)
+#   coachbox publishes ONE port on the node (COACHBOX_PORT, default 18002, mode host) for its
+#            Home Assistant integration (GET /v1/problems); its own bearer token required
 #   backend  internal: api, worker, migrate, postgres, backup
 #   routing  internal: api, worker, rt-relay, routing (MOTIS)
 #   egress   outbound Internet: api (LLM), lia (LLM; reaches api there), worker (iCal), rt-relay (Belgian Mobility gateway),
@@ -126,7 +128,8 @@ services:
     # sender, DMARC/DKIM verified by COACHBOX_AUTHSERV_ID), Gemini reads them, the sessions go
     # to the API with the API token (source coach). Its state: the volume /state. It serves Lia
     # (MCP, port 8000 in the stack's network: the coach's sessions, a pass on request) with
-    # Lia's token lia_coachbox_token, mounted as coachbox_lia_token.
+    # Lia's token lia_coachbox_token, mounted as coachbox_lia_token, and its Home Assistant
+    # integration (what was not imported, notified by Home Assistant) with coachbox_ha_token.
     image: ghcr.io/mtx26/coachbox:${COACHBOX_VERSION:?set COACHBOX_VERSION}
     environment:
       COACHBOX_IMAP_HOST: ${COACHBOX_IMAP_HOST:?set COACHBOX_IMAP_HOST}
@@ -144,7 +147,11 @@ services:
       - {source: tempo_api_token, target: coachbox_tempo_token}
       - {source: tempo_gcp_credentials, target: coachbox_gcp_credentials}
       - {source: lia_coachbox_token, target: coachbox_lia_token}
+      - coachbox_ha_token
     volumes: [coachbox-state:/state, {type: tmpfs, target: /tmp}]
+    # Home Assistant (host network) calls http://<server IP>:${COACHBOX_PORT:-18002}.
+    ports:
+      - {target: 8000, published: "${COACHBOX_PORT:-18002}", protocol: tcp, mode: host}
     networks: [egress]
     deploy:
       replicas: 1
@@ -293,6 +300,7 @@ secrets:
   tempo_lia_token: {external: true}
   lia_ha_token: {external: true}
   lia_coachbox_token: {external: true}
+  coachbox_ha_token: {external: true}
 
 volumes:
   pgdata: {}

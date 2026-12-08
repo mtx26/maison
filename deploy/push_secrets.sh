@@ -9,7 +9,7 @@ set -eu
 HOST=${1:?usage: sh deploy/push_secrets.sh <ssh-host>}
 DIR=$(dirname "$0")/secrets/swarm
 NAMES="tempo_owner_db_password tempo_owner_database_url tempo_api_token tempo_calendar_token
-tempo_bmc_partner_key tempo_gcp_credentials coachbox_imap_password tempo_lia_token lia_ha_token lia_coachbox_token"
+tempo_bmc_partner_key tempo_gcp_credentials coachbox_imap_password tempo_lia_token lia_ha_token lia_coachbox_token coachbox_ha_token"
 for name in $NAMES; do
   [ -s "$DIR/$name" ] || { echo "missing $DIR/$name: run python deploy/make_swarm_secrets.py"; exit 1; }
 done

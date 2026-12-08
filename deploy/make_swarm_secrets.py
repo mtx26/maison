@@ -1,10 +1,10 @@
-"""Prepare the ten Docker secrets of the Swarm stack in deploy/secrets/swarm/ (git-ignored).
+"""Prepare the eleven Docker secrets of the Swarm stack in deploy/secrets/swarm/ (git-ignored).
 
 Six are Tempo's; ``coachbox_imap_password`` is the mailbox password of coachbox (formerly
 ``tempo_training_imap_password``: rename the file in deploy/secrets/); ``tempo_lia_token`` is
 Lia's token at Tempo (mounted in Lia as ``lia_tempo_token``) and ``lia_ha_token`` the token of
 Home Assistant at Lia; ``lia_coachbox_token`` is Lia's token at coachbox (mounted in coachbox as
-``coachbox_lia_token``).
+``coachbox_lia_token``) and ``coachbox_ha_token`` the token of Home Assistant at coachbox.
 
 One file per secret, named like the secret: create each in Portainer (Secrets > Add secret,
 paste the file content) or with ``docker secret create <name> <file>``. Generated values
@@ -49,6 +49,7 @@ def main() -> int:
     write_once("tempo_lia_token", secrets.token_urlsafe(32))
     write_once("lia_ha_token", secrets.token_urlsafe(32))
     write_once("lia_coachbox_token", secrets.token_urlsafe(32))
+    write_once("coachbox_ha_token", secrets.token_urlsafe(32))
     missing = []
     for name in COPIED:
         source = SOURCE / name

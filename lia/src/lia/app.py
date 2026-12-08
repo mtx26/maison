@@ -19,7 +19,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mcp import MCPError
 from pydantic import BaseModel, ConfigDict, Field
@@ -200,6 +200,14 @@ def create_app(
             "default": default,
             "models": sorted({*models(), current, default}),
         }
+
+    @app.get("/v1/history", dependencies=[Depends(require_token)])
+    def history(
+        user_id: Annotated[str | None, Query(min_length=1, max_length=NAME_LENGTH)] = None,
+    ) -> dict[str, Any]:
+        """The person's messages that Lia remembers, oldest first: what Lia's card shows when it
+        opens (the Assist dialog shows no earlier message)."""
+        return {"messages": store.history(user_scope(user_id))}
 
     @app.get("/v1/llm", dependencies=[Depends(require_token)])
     def llm_state() -> dict[str, Any]:

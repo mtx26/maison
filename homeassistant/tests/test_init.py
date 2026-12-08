@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import Mock
 
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 import custom_components.lia as lia
 from custom_components.lia.const import CARD_URL, DOMAIN
+
+from .conftest import BASE, calls
 
 CARD_FILE = Path(lia.__file__).parent / "frontend" / "lia-card.js"
 
@@ -25,3 +30,22 @@ async def test_the_card_is_served_and_loaded_by_the_frontend(hass: HomeAssistant
     (static,) = paths
     assert (static.url_path, static.path) == (CARD_URL, str(CARD_FILE))
     assert CARD_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+
+async def test_the_card_reads_the_person_s_history(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    said = [{"role": "user", "content": "non"}, {"role": "assistant", "content": "Annulé."}]
+    aioclient_mock.get(f"{BASE}/v1/history", json={"messages": said})
+    connection = Mock(user=Mock(id="ha-user"))
+    lia.ws_history(hass, connection, {"id": 1, "type": "lia/history"})
+    await hass.async_block_till_done()
+    connection.send_result.assert_called_once_with(1, {"messages": said})
+    (call,) = calls(aioclient_mock, "GET", "/v1/history")
+    assert call[1].query["user_id"] == "ha-user"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/v1/history", status=503)
+    lia.ws_history(hass, connection, {"id": 2, "type": "lia/history"})
+    await hass.async_block_till_done()
+    assert connection.send_error.call_args.args[:2] == (2, "lia_unavailable")

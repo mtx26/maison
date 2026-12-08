@@ -9,9 +9,14 @@ and listens to the ``lia_reply`` event.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.websocket_api import async_register_command
+from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.components.websocket_api.decorators import async_response, websocket_command
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_API_TOKEN, CONF_URL, CONF_VERIFY_SSL, Platform
 from homeassistant.core import HomeAssistant
@@ -36,7 +41,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
     )
     add_extra_js_url(hass, CARD_URL)
+    async_register_command(hass, ws_history)
     return True
+
+
+@websocket_command({vol.Required("type"): "lia/history"})
+@async_response
+async def ws_history(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The messages of the connected person that Lia remembers: what the card shows when it
+    opens (Assist's dialog shows none)."""
+    entries: list[LiaConfigEntry] = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Lia is not set up")
+        return
+    try:
+        messages = await entries[0].runtime_data.history(connection.user.id)
+    except LiaError as err:
+        connection.send_error(msg["id"], "lia_unavailable", str(err))
+        return
+    connection.send_result(msg["id"], {"messages": messages})
 
 
 def client_for(hass: HomeAssistant, url: str, token: str, verify_ssl: bool) -> LiaApiClient:

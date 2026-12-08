@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from lia.app import create_app
 from lia.config import Settings
 from lia.server import ServerSession, Tools
+from lia.store import Store, user_scope
 
 HA = "H" * 32
 
@@ -54,6 +55,7 @@ def test_home_assistant_s_token_only(tmp_path: Path) -> None:
         assert lia.get("/v1/llm", headers=headers).status_code == 401
         answer = lia.post("/v1/conversation", json={"text": "salut"}, headers=headers)
         assert answer.status_code == 401
+        assert lia.get("/v1/history", headers=headers).status_code == 401
 
 
 def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> None:
@@ -78,3 +80,18 @@ def test_servers_each_with_its_token(tmp_path: Path) -> None:
         Settings(ha_token=HA, data_dir=tmp_path, servers={}, server_tokens={})
     with pytest.raises(ValidationError, match="secret lia_planner_token"):
         Settings(ha_token=HA, data_dir=tmp_path, servers={"planner": "http://planner/mcp"})
+
+
+def test_the_history_of_each_person_for_the_card(tmp_path: Path) -> None:
+    lia = client(tmp_path)
+    auth = {"Authorization": f"Bearer {HA}"}
+    store = Store(tmp_path / "lia.sqlite3")
+    store.remember(user_scope("u1"), "ajoute un footing", "C'est noté. Je confirme ?")
+    store.remember(user_scope("u2"), "bonjour", "Bonjour !")
+    assert lia.get("/v1/history", params={"user_id": "u1"}, headers=auth).json() == {
+        "messages": [
+            {"role": "user", "content": "ajoute un footing"},
+            {"role": "assistant", "content": "C'est noté. Je confirme ?"},
+        ]
+    }
+    assert lia.get("/v1/history", headers=auth).json() == {"messages": []}

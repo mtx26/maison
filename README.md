@@ -96,6 +96,9 @@ After each reply it fires the event `lia_reply` (`servers`: the servers of the t
 response): the integration of each service acts on its own, such as Tempo's, which refreshes its
 entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
+Lia's card (`custom:lia-card`) opens with the person's earlier messages that Lia remembers
+(websocket `lia/history`, `GET /v1/history`; Lia 0.1.2 or later), since Assist's dialog shows none:
+a change proposed earlier can be answered there in context.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline.
 Its versions are the `vX.Y.Z` releases of this repository (the CI publishes one for each
 `vX.Y.Z` tag equal to the `version` of `custom_components/lia/manifest.json`): HACS shows and
@@ -143,6 +146,7 @@ The settings of Tempo's images (`TEMPO_*` variables and `tempo_*` secrets) are d
 |---|---|---|
 | `TEMPO_VERSION`, `TEMPO_REGISTRY` (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) | all Tempo services | Release of the `tempo-backend` and `tempo-routing` images; their registry; port published by `api` on the node. |
 | `LIA_VERSION`, `LIA_PORT` (default `18001`), secrets `tempo_lia_token`, `lia_ha_token` and `lia_coachbox_token` | lia (and api, coachbox) | Release of the `lia` image; port published by `lia` on the node, for Home Assistant. `LIA_SERVERS` is set in the stack (`tempo`: `http://api:8000/mcp`, `coachbox`: `http://coachbox:8000/mcp`); Tempo's `tempo_lia_token` is mounted in `api` and, as `lia_tempo_token`, in `lia`; `lia_coachbox_token` in `lia` and, as `coachbox_lia_token`, in `coachbox`; `lia_ha_token` is the token of Lia's Home Assistant integration; `tempo_gcp_credentials` is mounted as `lia_gcp_credentials` (Gemini, project `TEMPO_VERTEX_PROJECT_ID`). |
+| `COACHBOX_PORT` (default `18002`), secret `coachbox_ha_token` | coachbox | Port published by `coachbox` on the node, for its Home Assistant integration (notification of a coach plan not imported, `GET /v1/problems`); the token of that integration. |
 | `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`, `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`, secret `coachbox_imap_password` | coachbox | Coach e-mail service (see the coachbox README): image version; IMAP mailbox, read in read-only mode; exact address of the coach; receiving server whose DMARC/DKIM verdict alone is trusted (first word of its `Authentication-Results` header, for example `mx.google.com`); ISO 8601 date-time with time zone before which no sent e-mail is read (mandatory in the stack: the time Tempo without e-mails was deployed, see [step 12](#swarm-deployment-portainer); an empty value prevents coachbox from starting); application password of the mailbox. The stack also gives it `COACHBOX_TEMPO_URL` (`http://api:8000`), `tempo_api_token` mounted as `coachbox_tempo_token`, `TEMPO_VERTEX_PROJECT_ID`, and `tempo_gcp_credentials` mounted as `coachbox_gcp_credentials`. |
 
 ## Swarm deployment (Portainer)
@@ -303,6 +307,15 @@ to mount.
     `COACHBOX_VERSION` and `LIA_VERSION`. Check that `tempo_coachbox` and `tempo_lia` are healthy. **Rollback**:
     the former `deploy/stack.yml`, `COACHBOX_VERSION` and `LIA_VERSION`; coachbox without the secret serves
     nothing.
+16. **coachbox in Home Assistant** (coachbox 0.3.0 or later: a persistent notification, in
+    French, for each coach plan not imported, with the e-mail and the reason). Run
+    `make_swarm_secrets.py` and `push_secrets.sh`: they add `coachbox_ha_token`. *Update the
+    stack* with the new `deploy/stack.yml` and `COACHBOX_VERSION` (it publishes port
+    `COACHBOX_PORT`, 18002 by default). In HACS, add the custom repository
+    `https://github.com/mtx26/coachbox` (category *Integration*), download "coachbox", restart,
+    then add the coachbox integration: URL `http://<server IP>:18002`, token =
+    `deploy/secrets/swarm/coachbox_ha_token`, "Verify SSL certificate" unchecked. **Rollback**:
+    the former `deploy/stack.yml` and `COACHBOX_VERSION`; remove the integration.
 
 ## Backups
 
