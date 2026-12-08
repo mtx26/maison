@@ -115,10 +115,11 @@ The CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) checks, on each 
 pull request and manual run, with the versions of `deploy/.env.example`:
 
 - `docker stack config`: the stack as Docker Swarm reads it;
-- `tests/contract/check_stack.py`: it runs each image (`tempo-backend`, `coachbox`) without
-  network, reads the settings classes of `api`, `worker`, `migrate` and `coachbox` (not yet the
-  relay and the routing update), and checks for these services that every `TEMPO_*` or
-  `COACHBOX_*` variable is one of their settings, that every mounted secret is read, and
+- `tests/contract/check_stack.py`: it runs each image (`tempo-backend`, `coachbox`, `lia`)
+  without network, reads the settings classes of `api`, `worker`, `migrate`, `coachbox` and `lia`
+  (not yet the relay and the routing update), and checks for these services that every
+  `TEMPO_*`, `COACHBOX_*` or `LIA_*` variable is one of their settings (for Lia, that each server
+  of `LIA_SERVERS` has its `lia_<name>_token`), that every mounted secret is read, and
   that every required setting is supplied, and that `api` reaches MOTIS;
 - that the scripts parse.
 - Lia (`lia/`) and its Home Assistant integration: their checks, hassfest and the HACS
@@ -135,6 +136,7 @@ The settings of Tempo's images (`TEMPO_*` variables and `tempo_*` secrets) are d
 | Setting | Service | Purpose |
 |---|---|---|
 | `TEMPO_VERSION`, `TEMPO_REGISTRY` (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) | all Tempo services | Release of the `tempo-backend` and `tempo-routing` images; their registry; port published by `api` on the node. |
+| `LIA_VERSION`, `LIA_PORT` (default `18001`), secrets `tempo_lia_token` and `lia_ha_token` | lia (and api) | Release of the `lia` image; port published by `lia` on the node, for Home Assistant. `LIA_SERVERS` is set in the stack (`tempo`: `http://api:8000/mcp`); Tempo's `tempo_lia_token` is mounted in `api` and, as `lia_tempo_token`, in `lia`; `lia_ha_token` is the token of Lia's Home Assistant integration; `tempo_gcp_credentials` is mounted as `lia_gcp_credentials` (Gemini, project `TEMPO_VERTEX_PROJECT_ID`). |
 | `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`, `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`, secret `coachbox_imap_password` | coachbox | Coach e-mail service (see the coachbox README): image version; IMAP mailbox, read in read-only mode; exact address of the coach; receiving server whose DMARC/DKIM verdict alone is trusted (first word of its `Authentication-Results` header, for example `mx.google.com`); ISO 8601 date-time with time zone before which no sent e-mail is read (mandatory in the stack: the time Tempo without e-mails was deployed, see [step 12](#swarm-deployment-portainer); an empty value prevents coachbox from starting); application password of the mailbox. The stack also gives it `COACHBOX_TEMPO_URL` (`http://api:8000`), `tempo_api_token` mounted as `coachbox_tempo_token`, `TEMPO_VERTEX_PROJECT_ID`, and `tempo_gcp_credentials` mounted as `coachbox_gcp_credentials`. |
 
 ## Swarm deployment (Portainer)
@@ -148,7 +150,8 @@ to mount.
    [mtx26/Tempo](https://github.com/mtx26/Tempo) (the version to pin in `TEMPO_VERSION`; what the image reads:
    [its image contract](https://github.com/mtx26/Tempo#container-image-contract)), and coachbox's CI publishes
    `ghcr.io/mtx26/coachbox` for each tag of [mtx26/coachbox](https://github.com/mtx26/coachbox)
-   (`COACHBOX_VERSION`). PostgreSQL and its backup use the official `postgres:16.16-alpine3.24`
+   (`COACHBOX_VERSION`). This repository's CI publishes `ghcr.io/mtx26/lia` for each
+   `lia-vX.Y.Z` tag (`LIA_VERSION`). PostgreSQL and its backup use the official `postgres:16.16-alpine3.24`
    image, the exact tested version, also pinned by digest in the stack. The images are public:
    no registry needs to be declared in Portainer.
 2. **Server**: MOTIS and the data update run on the manager node (shared local volume). Plan for
@@ -157,7 +160,7 @@ to mount.
    `api` publishes a single port on the node, `TEMPO_API_PORT` (default `18000`, `host` mode).
    The integration uses `http://<server IP>:18000`; the token is mandatory. Do not open this port
    to the Internet (router or firewall): Tempo has no limit on failed attempts.
-4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 7 files into
+4. **Secrets**: `python deploy/make_swarm_secrets.py` writes the 9 files into
    `deploy/secrets/swarm/` (ignored by Git). The database password, the database URL and the
    tokens are generated once. The validated keys are copied from `deploy/secrets/`, where
    `tempo_bmc_partner_key`, `tempo_gcp_credentials` and `coachbox_imap_password`
@@ -165,7 +168,8 @@ to mount.
    `sh deploy/push_secrets.sh <ssh host>` creates them on the server through SSH standard input
    (no value is displayed; existing secrets are kept): `tempo_owner_db_password`,
    `tempo_owner_database_url`, `tempo_api_token`, `tempo_calendar_token`,
-   `tempo_bmc_partner_key`, `tempo_gcp_credentials` and `coachbox_imap_password`. There is a
+   `tempo_bmc_partner_key`, `tempo_gcp_credentials`, `coachbox_imap_password`,
+   `tempo_lia_token` and `lia_ha_token`. There is a
    single PostgreSQL role, `tempo_owner`, which owns the schema: `migrate`, `api` and `worker`
    receive `tempo_owner_database_url` under the name `tempo_database_url`. This role is a
    superuser in the official image (an accepted choice, decision 13 in Tempo's
@@ -175,10 +179,11 @@ to mount.
    repository's `deploy/secrets/`; Tempo's development stack keeps using the keys there.
 5. **Stack**: *Stacks > Add stack*, name `tempo`, *Web editor* = content of `deploy/stack.yml`,
    *Environment variables* (values in `deploy/.env`, ignored by Git, copied from the commented
-   template `deploy/.env.example`): `TEMPO_VERSION` (the `X.Y.Z` release to deploy),
+   template `deploy/.env.example`): `TEMPO_VERSION` (the `X.Y.Z` release to deploy), `LIA_VERSION`,
    `TEMPO_VERTEX_PROJECT_ID`, `COACHBOX_VERSION`, `COACHBOX_IMAP_HOST`, `COACHBOX_IMAP_USER`,
    `COACHBOX_SENDER`, `COACHBOX_AUTHSERV_ID`, `COACHBOX_SINCE`; optionally `TEMPO_REGISTRY`
-   (default `ghcr.io/mtx26`) and `TEMPO_API_PORT` (default `18000`). A missing value blocks the
+   (default `ghcr.io/mtx26`), `TEMPO_API_PORT` (default `18000`) and `LIA_PORT` (default
+   `18001`). A missing value blocks the
    deployment and names the variable. *Deploy the stack*.
 6. **First start**: `migrate` creates the schema. `routing-update` downloads the GTFS and OSM
    data (about 1 GB), then `routing` imports the graph (about 4 min; its health stays "starting"
@@ -268,6 +273,21 @@ to mount.
     remains possible, or create it again before such a rollback (step 8). Once no rollback is
     planned, remove it (`docker secret rm tempo_ics_url`) and the files
     `deploy/secrets/tempo_ics_url` and `deploy/secrets/swarm/tempo_ics_url`.
+14. **Switching to Lia** (the conversation moves from Tempo's agent to Lia; Tempo 0.15.0 or
+    later). Take a backup. Run `make_swarm_secrets.py`, then `push_secrets.sh`: they add
+    `tempo_lia_token` and `lia_ha_token` and keep the existing secrets. *Update the stack* with
+    the new `deploy/stack.yml`, the new `TEMPO_VERSION` and `LIA_VERSION` (other variables
+    unchanged). Check that `tempo_api` and `tempo_lia` are healthy. In Home Assistant, update the
+    Tempo integration (HACS), add the custom repository `https://github.com/mtx26/maison`
+    (category *Integration*), download "Lia", restart, then add the Lia integration: URL
+    `http://<server IP>:18001`, token = `deploy/secrets/swarm/lia_ha_token`, "Verify SSL
+    certificate" unchecked. In its options, choose the Gemini model. In *Settings > Voice
+    assistants*, choose « Lia » as the conversation agent of the pipeline. Optionally add a
+    dashboard card of type `custom:lia-card`. Tempo's agent keeps working during the week of
+    coexistence; its history can be copied into Lia once (`python -m lia.import_history`, see
+    [Lia](#lia)). **Rollback**: choose Tempo's agent again in the pipeline; *Update the stack*
+    with the former `deploy/stack.yml` and `TEMPO_VERSION` (schema first, step 8); the
+    `lia-data` volume and the two secrets can stay or be removed.
 
 ## Backups
 
