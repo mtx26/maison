@@ -1,8 +1,8 @@
-"""Import a person's history into Lia's memory, once (from another assistant, at a switch).
+"""Import a person's history into Lia, once (from another assistant, at a switch).
 
 Reads JSON lines ``{"role", "content", "created_at"}`` on standard input and adds them to the
-memory of the Home Assistant user given; messages past the retention or already imported are
-skipped.
+last conversation of the Home Assistant user given (a new one without any); messages past the
+retention or already imported are skipped.
 
     python -m lia.import_history <home-assistant-user-id> < history.jsonl
 """

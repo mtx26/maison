@@ -263,9 +263,8 @@ IDENTITY = (
 
 def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
     """What the model receives: Lia's identity, then from all the servers their instructions
-    (one server: as it is),
-    their tools (a name already served by an earlier server is left out), and the servers that
-    could not be reached for this message."""
+    (one server: as it is), their tools (a name already served by an earlier server is left
+    out), and the servers that could not be reached for this message."""
     parts = [IDENTITY] + (
         [t.instructions for t in tools.values()]
         if len(tools) == 1

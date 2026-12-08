@@ -335,7 +335,9 @@ to mount.
 17. **Lia 0.1.3** (several conversations per person in Lia's card, Lia presents itself as Lia):
     first *Update the stack* with `LIA_VERSION=0.1.3` and check that `tempo_lia` is healthy (it
     turns each person's messages into a first conversation), then update the Lia integration to
-    v0.1.3 in HACS and restart Home Assistant. With Tempo 0.16.0, set Tempo's option « page à
+    v0.1.3 in HACS and restart Home Assistant. Tempo 0.16.0 brings the rest: Tempo describes
+    its service without presenting itself (before it, Lia may still answer « Tempo »), and its
+    notification names the conversation of the request. With it, set Tempo's option « page à
     ouvrir » to the dashboard of Lia's card (for example `/lovelace/lia`): a tap on a change to
     confirm opens its conversation. **Rollback**: the integration v0.1.1 in HACS, then
     `LIA_VERSION=0.1.1` (it reads the same messages as one memory per person; the conversations

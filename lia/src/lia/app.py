@@ -1,11 +1,12 @@
 """Lia's API for Home Assistant (bearer token ``lia_ha_token``).
 
 - ``POST /v1/conversation``: one message (text or voice through Assist). The MCP server that
-  leads the turn runs it and keeps its rules; Lia holds the conversation with Gemini (one memory
-  per person, model). An ``Idempotency-Key`` is relayed to the server, which keeps the reply with
-  its effects: same key, same reply; another message, 409. When Gemini is unavailable the reply
-  says so and nothing was changed; when the server is unreachable, 503. The reply is the
-  server's, with ``servers``: the servers of the turn (Home Assistant tells their integrations).
+  leads the turn runs it and keeps its rules; Lia holds the conversation with Gemini (the
+  person's conversations, model). An ``Idempotency-Key`` is relayed to the server, which keeps
+  the reply with its effects: same key, same reply; another message, 409. When Gemini is
+  unavailable the reply says so and nothing was changed; when the server is unreachable, 503.
+  The reply is the server's, with ``servers``: the servers of the turn (Home Assistant tells
+  their integrations).
 - ``GET`` / ``PUT /v1/llm``: the Gemini model in use and the models of the Vertex AI project
   (listed at most once an hour); a choice is probed with a minimal request first.
 - ``GET /v1/conversations?user_id=``: the person's conversations, the last one used first (Lia's

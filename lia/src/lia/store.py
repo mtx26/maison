@@ -62,14 +62,14 @@ class Store:
 
     @staticmethod
     def _migrate(db: sqlite3.Connection) -> None:
-        """The single memory of each person, kept before conversations, becomes their first
-        conversation."""
-        if "conversation" in {row[1] for row in db.execute("PRAGMA table_info(message)")}:
-            return
-        db.executescript(CONVERSATIONS)
-        for (scope,) in db.execute("SELECT DISTINCT scope FROM message").fetchall():
+        """The messages of each person without conversation (kept before conversations, or
+        written by an earlier Lia after a rollback) become a conversation of their own."""
+        if "conversation" not in {row[1] for row in db.execute("PRAGMA table_info(message)")}:
+            db.executescript(CONVERSATIONS)
+        loose = "SELECT DISTINCT scope FROM message WHERE conversation IS NULL"
+        for (scope,) in db.execute(loose).fetchall():
             db.execute(
-                "UPDATE message SET conversation = ? WHERE scope = ?",
+                "UPDATE message SET conversation = ? WHERE scope = ? AND conversation IS NULL",
                 (new_conversation(), scope),
             )
 

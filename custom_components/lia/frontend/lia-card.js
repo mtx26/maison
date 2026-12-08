@@ -40,6 +40,7 @@ class LiaCard extends HTMLElement {
   async _open(conversationId) {
     const log = this._log;
     this._conversationId = conversationId;
+    this._setBusy(true); // nothing is sent before the conversation is shown
     const history = await this._hass.callWS(
       conversationId
         ? { type: "lia/history", conversation_id: conversationId }
@@ -59,6 +60,7 @@ class LiaCard extends HTMLElement {
     );
     this._disableEarlierActions();
     log.scrollTop = log.scrollHeight;
+    this._setBusy(false);
     this._list();
   }
 
@@ -104,7 +106,7 @@ class LiaCard extends HTMLElement {
 
   async send(text) {
     const said = (text || "").trim();
-    if (!said || !this._hass) return;
+    if (!said || !this._hass || this._card.classList.contains("busy")) return; // one at a time
     for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
     const conversationId = this._conversationId;
     this._add({ role: "user", text: said, display: [] });

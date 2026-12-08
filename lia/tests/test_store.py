@@ -87,6 +87,14 @@ def test_the_single_memory_kept_before_becomes_a_first_conversation(tmp_path: Pa
         "salut",
     ]
     assert Store(path).conversations(user_scope("me")) == [mine]  # migrated once
+    with sqlite3.connect(path) as db:  # written by Lia 0.1.1 after a rollback
+        db.execute(
+            "INSERT INTO message (scope, role, content, created_at) VALUES (?, ?, ?, ?)",
+            ("user:me", "user", "après le retour", now),
+        )
+    db.close()
+    listed = Store(path).conversations(user_scope("me"))
+    assert len(listed) == 2 and all(c["id"].startswith("lia-") for c in listed)
 
 
 def test_messages_are_forgotten_after_30_days(tmp_path: Path) -> None:
