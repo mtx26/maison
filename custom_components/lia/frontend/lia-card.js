@@ -9,7 +9,7 @@ const DEFAULT_AGENT = "conversation.lia_assistant";
 
 class LiaCard extends HTMLElement {
   setConfig(config) {
-    this._config = { agent_id: DEFAULT_AGENT, title: "Lia", ...config };
+    this._config = { title: "Lia", ...config, agent_id: config.agent_id || DEFAULT_AGENT };
     this._messages = [];
     this._conversationId = null;
     this._elements = [];
@@ -24,6 +24,22 @@ class LiaCard extends HTMLElement {
 
   getCardSize() {
     return 6;
+  }
+
+  // The card picker (« Ajouter une carte ») adds it with this configuration and edits it with
+  // Home Assistant's own form.
+  static getStubConfig() {
+    return { title: "Lia" };
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "title", selector: { text: {} } },
+        { name: "agent_id", selector: { entity: { domain: "conversation" } } },
+      ],
+      computeLabel: (field) => ({ title: "Titre", agent_id: "Agent de conversation" })[field.name],
+    };
   }
 
   async send(text) {
@@ -177,5 +193,7 @@ if (!window.customCards.some((card) => card.type === "lia-card")) {
     type: "lia-card",
     name: "Lia",
     description: "La conversation avec Lia et ce que les services y montrent.",
+    preview: true,
+    documentationURL: "https://github.com/mtx26/maison#home-assistant-integration",
   });
 }

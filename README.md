@@ -98,9 +98,10 @@ entities after a change or a preview. The options choose the Gemini model
 (`PUT /v1/llm`). No button, service or form changes data: the conversation stays the only way.
 To use it, choose « Lia » as the conversation agent of the Assist pipeline.
 
-The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`):
-add a card of type `custom:lia-card` (options `title` and `agent_id`, by default
-`conversation.lia_assistant`). It holds the conversation with Lia's agent (`conversation/process`);
+The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`, no
+resource to declare): « Lia » in the card picker (*Add card*), or `type: custom:lia-card`
+(options `title` and `agent_id`, by default `conversation.lia_assistant`, also in the card's
+visual editor). It holds the conversation with Lia's agent (`conversation/process`);
 the display blocks of a reply come with it (the speech's `extra_data.display`). Each block is
 drawn by the element its service's integration defines (`element`, such as Tempo's
 `tempo-plan-preview`), else as its title and text; its actions are buttons that say their words
