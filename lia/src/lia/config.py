@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     ha_token: SecretStr
     """Token of Home Assistant (secret ``lia_ha_token``): the conversation and the model."""
     servers: dict[str, AnyHttpUrl]
-    """The MCP servers Lia uses, by name (``LIA_SERVERS``, JSON: ``{"name": "http://.../mcp"}``).
-    One for now: it leads the turn (its instructions, tools and turn protocol)."""
+    """The MCP servers Lia uses, by name, in order (``LIA_SERVERS``, JSON:
+    ``{"name": "http://.../mcp"}``); the first that serves the turn's tools leads the turn."""
     server_tokens: dict[str, SecretStr] = {}
     """Lia's token at each server: the secret ``lia_<name>_token`` (read when not given)."""
     call_timeout_seconds: float = 120.0
@@ -37,9 +37,9 @@ class Settings(BaseSettings):
     """Service-account JSON key (never in the image or the repository)."""
 
     @model_validator(mode="after")
-    def _one_server_with_its_token(self) -> Self:
-        if len(self.servers) != 1:
-            raise ValueError("LIA_SERVERS: exactly one MCP server for now (it leads the turn)")
+    def _servers_with_their_token(self) -> Self:
+        if not self.servers:
+            raise ValueError("LIA_SERVERS: at least one MCP server")
         for name in self.servers:
             if not name.isidentifier() or not name.islower():
                 raise ValueError(f"LIA_SERVERS: invalid server name {name!r}")

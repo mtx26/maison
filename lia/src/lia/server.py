@@ -1,12 +1,17 @@
-"""An MCP server that leads Lia's turn, through the official ``mcp`` client.
+"""The MCP servers of a message, through the official ``mcp`` client.
 
-The server serves the model's instructions and tools, and the turn's own tools (``_meta``
-``lia/protocol``: ``start_turn``, ``end_turn``, ``interrupt_turn``, never given to the model).
-The turn is kept here between calls: ``lia/turn`` goes back with each call, with ``lia/calls``
-(calls in the model's answer); the call that ends the turn receives ``lia/reply``, the response
-for Home Assistant. Tools marked ``lia/first`` run before the others of an answer.
+Each server serves its instructions and tools. A server may lead the turn: it serves the
+turn's own tools too (``_meta`` ``lia/protocol``: ``start_turn``, ``end_turn``,
+``interrupt_turn``, never given to the model), writes the prompt and the reply, and keeps its
+rules over the whole message. The turn is kept here between calls: ``lia/turn`` goes back with
+each call, with ``lia/calls`` (calls in the model's answer); the call that ends the turn receives
+``lia/reply``, the response for Home Assistant. The first server (in ``LIA_SERVERS`` order) with
+these tools leads; another one is left out (its tools need its turn). The tools of the other
+servers are plain calls; a result's ``_meta`` ``lia/changed`` says it changed something. Tools
+marked ``lia/first`` run before the others of an answer.
 """
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -19,8 +24,9 @@ from mcp.types import CallToolResult, RequestParamsMeta
 
 from lia.loop import Reply, ToolCall
 
-TURN, CALLS, REPLY = "lia/turn", "lia/calls", "lia/reply"
+TURN, CALLS, REPLY, CHANGED = "lia/turn", "lia/calls", "lia/reply", "lia/changed"
 CONFLICT = "idempotency key already used"
+logger = logging.getLogger(__name__)
 
 
 class ServerUnavailableError(RuntimeError):
@@ -39,6 +45,8 @@ class Tools:
     tools: list[dict[str, Any]]
     first: frozenset[str]
     """Tools run before the others of an answer (the user's decisions)."""
+    leads: bool = False
+    """The server serves the turn's own tools (``lia/protocol``)."""
 
 
 def _text(result: CallToolResult) -> str:
@@ -51,8 +59,8 @@ class ServerTurn:
     def __init__(
         self, name: str, client: Client, prompt: str, turn: Any, served: frozenset[str]
     ) -> None:
-        self._name, self._client, self._prompt, self._turn = name, client, prompt, turn
-        self._served = served
+        self.name, self._name, self._client = name, name, client
+        self._prompt, self._turn, self._served = prompt, turn, served
         self._reply: Reply | None = None
 
     def prompt(self) -> str:
@@ -90,12 +98,13 @@ class ServerSession:
     """One connection to the server, for one message."""
 
     def __init__(self, name: str, client: Client) -> None:
-        self._name, self._client = name, client
+        self.name, self._name, self._client = name, name, client
 
     async def tools(self) -> Tools:
         listed = (await self._client.list_tools()).tools
         served = [tool for tool in listed if not (tool.meta or {}).get("lia/protocol")]
         return Tools(
+            leads=len(served) < len(listed),
             instructions=self._client.instructions or "",
             tools=[
                 {"name": t.name, "description": t.description or "", "input_schema": t.input_schema}
@@ -103,6 +112,18 @@ class ServerSession:
             ],
             first=frozenset(t.name for t in served if (t.meta or {}).get("lia/first")),
         )
+
+    async def call(self, name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """A plain call (a server that does not lead the turn): the outcome the model reads, and
+        whether the server says it changed something."""
+        try:
+            result = await self._client.call_tool(name, arguments)
+        except MCPError as exc:
+            return {"ok": False, "error": f"{self._name} : {exc}"}, False
+        if result.is_error:
+            return {"ok": False, "error": _text(result) or f"erreur de {self._name}"}, False
+        outcome = dict(result.structured_content or {"ok": True, "text": _text(result)})
+        return outcome, bool((result.meta or {}).get(CHANGED))
 
     async def start(
         self, text: str, conversation_id: str, user_id: str | None, key: str | None, tools: Tools
@@ -150,3 +171,77 @@ def _single(name: str, error: BaseException) -> BaseException:
     if isinstance(error, httpx2.HTTPError | OSError | MCPError):
         return ServerUnavailableError(f"{name} injoignable ({type(error).__name__})")
     return error
+
+
+class Message:
+    """The turn of one message over the servers of Lia (``loop.TurnPort``): the leading server's
+    turn when there is one, and the plain tools of the others."""
+
+    def __init__(self, text: str, lead: ServerTurn | None, plain: dict[str, ServerSession]) -> None:
+        self._text, self._lead, self._plain = text, lead, plain
+        self._changed = False
+        self.servers: list[str] = [lead.name] if lead is not None else []
+        """The servers of the turn: the leading one, then those called."""
+
+    def prompt(self) -> str:
+        return self._lead.prompt() if self._lead is not None else self._text
+
+    def ended(self) -> bool:
+        return self._lead is not None and self._lead.ended()
+
+    async def act(self, call: ToolCall, calls: int) -> dict[str, Any]:
+        session = self._plain.get(call.name)
+        if session is not None:
+            if session.name not in self.servers:
+                self.servers.append(session.name)
+            outcome, changed = await session.call(call.name, call.arguments)
+            self._changed |= changed
+            return outcome
+        if self._lead is not None:
+            return await self._lead.act(call, calls)
+        return {"ok": False, "error": f"opération inconnue : {call.name}"}
+
+    async def finish(self, text: str, said: list[str]) -> Reply:
+        if self._lead is not None:
+            return await self._lead.finish(text, said)
+        return {"reply": text, "used_llm": True, "changed": self._changed, "status": "completed"}
+
+    async def abort(self, reason: str) -> Reply:
+        if self._lead is not None:
+            return await self._lead.abort(reason)
+        return {
+            "reply": f"Je n'ai pas pu terminer : {reason}.",
+            "used_llm": True,
+            "changed": self._changed,
+            "status": "interrupted",
+        }
+
+
+def merge(tools: dict[str, Tools], unreachable: list[str]) -> Tools:
+    """What the model receives from all the servers: their instructions (one server: as it is),
+    their tools (a name already served by an earlier server is left out), and the servers that
+    could not be reached for this message."""
+    parts = (
+        [t.instructions for t in tools.values()]
+        if len(tools) == 1
+        else [f"## {name}\n{t.instructions}" for name, t in tools.items()]
+    )
+    if unreachable:
+        parts.append(
+            "Services injoignables pour ce message : "
+            + ", ".join(unreachable)
+            + ". Dis-le si la demande en dépend."
+        )
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    for name, server_tools in tools.items():
+        for tool in server_tools.tools:
+            if tool["name"] in seen:
+                logger.warning(
+                    "tool %s of server %s left out: name already served", tool["name"], name
+                )
+                continue
+            seen.add(tool["name"])
+            merged.append(tool)
+    first = frozenset().union(*(t.first for t in tools.values())) if tools else frozenset()
+    return Tools(instructions="\n\n".join(p for p in parts if p), tools=merged, first=first)

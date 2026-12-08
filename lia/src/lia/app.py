@@ -16,7 +16,7 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -27,7 +27,16 @@ from lia import __version__
 from lia.config import Settings
 from lia.gemini import GeminiChat, build_client, list_models
 from lia.loop import ChatModel, LLMUnavailableError, Reply, ToolLoopAssistant
-from lia.server import KeyReusedError, ServerSession, ServerUnavailableError, Tools, connect
+from lia.server import (
+    KeyReusedError,
+    Message,
+    ServerSession,
+    ServerTurn,
+    ServerUnavailableError,
+    Tools,
+    connect,
+    merge,
+)
 from lia.store import Store, user_scope
 
 logger = logging.getLogger(__name__)
@@ -121,22 +130,51 @@ def create_app(
         return reply
 
     async def _turn(body: ConversationIn, key: str | None, scope: str) -> Reply:
-        [(name, url)] = settings.servers.items()
-        token = settings.server_tokens[name].get_secret_value()
-        async with server(name, str(url), token, settings.call_timeout_seconds) as session:
-            tools = await session.tools()
-            turn = await session.start(body.text, SERVER_THREAD, body.user_id, key, tools)
-            if isinstance(turn, dict):
-                return {**turn, "servers": [name]}  # already answered (the history has it)
+        async with AsyncExitStack() as stack:
+            sessions: dict[str, tuple[ServerSession, Tools]] = {}
+            unreachable: list[str] = []
+            for name, url in settings.servers.items():
+                token = settings.server_tokens[name].get_secret_value()
+                timeout = settings.call_timeout_seconds
+                try:
+                    session = await stack.enter_async_context(
+                        server(name, str(url), token, timeout)
+                    )
+                    sessions[name] = (session, await session.tools())
+                except ServerUnavailableError as exc:
+                    logger.warning("server %s unavailable: %s", name, exc)
+                    unreachable.append(name)
+            if not sessions:
+                raise ServerUnavailableError(", ".join(unreachable) + " injoignable")
+            leads = [name for name, (_, tools) in sessions.items() if tools.leads]
+            for name in leads[1:]:  # its tools need its own turn
+                logger.warning("server %s left out: %s already leads the turn", name, leads[0])
+                del sessions[name]
+            tools = merge({name: tools for name, (_, tools) in sessions.items()}, unreachable)
+            lead: ServerTurn | None = None
+            if leads:
+                session, lead_tools = sessions[leads[0]]
+                started = await session.start(
+                    body.text, SERVER_THREAD, body.user_id, key, lead_tools
+                )
+                if isinstance(started, dict):  # already answered (the history has it)
+                    return {**started, "servers": [leads[0]]}
+                lead = started
             if client is None:
                 raise LLMUnavailableError(
                     "assistant Gemini non configuré (compte de service Vertex AI)"
                 )
+            owner: dict[str, tuple[str, ServerSession]] = {}
+            for name, (session, server_tools) in sessions.items():  # as merge: the first serves
+                for tool in server_tools.tools:
+                    owner.setdefault(tool["name"], (name, session))
+            plain = {tool: session for tool, (name, session) in owner.items() if name not in leads}
+            turn = Message(body.text, lead, plain)
             model = chat(client, tools, store.model() or settings.llm_model)
             history = store.history(scope)
             reply = await ToolLoopAssistant(model, first=tools.first).reply(turn, history)
         store.remember(scope, body.text, str(reply["reply"]))
-        return {**reply, "servers": [name]}
+        return {**reply, "servers": turn.servers}
 
     def models() -> list[str]:
         if listed and time.monotonic() - listed[0][0] < LIST_TTL_SECONDS:

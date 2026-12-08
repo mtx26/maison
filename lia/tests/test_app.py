@@ -22,7 +22,7 @@ class NoTurn:
     started: ClassVar[list[tuple[Any, ...]]] = []
 
     async def tools(self) -> Tools:
-        return Tools("", [], frozenset())
+        return Tools("", [], frozenset(), leads=True)
 
     async def start(self, *given: Any) -> object:
         self.started.append(given[:4])
@@ -73,8 +73,8 @@ def test_without_gemini_the_user_is_told_and_nothing_changes(tmp_path: Path) -> 
 
 
 def test_one_server_with_its_token(tmp_path: Path) -> None:
-    """One MCP server for now (it leads the turn), and its token is required."""
-    with pytest.raises(ValidationError, match="exactly one"):
+    """At least one MCP server, each with its token."""
+    with pytest.raises(ValidationError, match="at least one"):
         Settings(ha_token=HA, data_dir=tmp_path, servers={}, server_tokens={})
     with pytest.raises(ValidationError, match="secret lia_planner_token"):
         Settings(ha_token=HA, data_dir=tmp_path, servers={"planner": "http://planner/mcp"})

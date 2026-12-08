@@ -46,12 +46,18 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   409), `GET` / `PUT /v1/llm` (Gemini model), `GET /health`. The reply is the server's, with
   `servers` (the servers of the turn). Gemini unavailable: the reply says so, nothing is changed.
   Server unreachable: 503.
-- **A message**: Lia starts the turn at the server that leads it (`start_turn`, a tool marked
-  `lia/protocol`), gives the model the server's instructions and tools with the prompt the server
-  writes, runs each tool call through the server with the turn it keeps (`_meta` `lia/turn`),
-  tools marked `lia/first` first, and ends the turn with the model's text (`end_turn`) or an
-  interruption (`interrupt_turn`): a budget of 60 s without a new model call, an answer cut or
-  empty. One message at a time per person (a lock in memory: one replica).
+- **A message**: Lia connects to every server of `LIA_SERVERS` and gives the model their
+  instructions (one section per server when there are several) and their tools (a tool name
+  already served by an earlier server is left out); a server out of reach is skipped and named to
+  the model (all out of reach: 503). The first server that serves the turn's tools (marked
+  `lia/protocol`) leads the turn: Lia starts it (`start_turn`), the model reads the prompt it
+  writes, its tools run through the turn it keeps (`_meta` `lia/turn`), and it ends the turn with
+  the model's text (`end_turn`) or an interruption (`interrupt_turn`), writing the reply; another
+  server with these tools is left out. The tools of the other servers are plain calls (a result's
+  `_meta` `lia/changed`: something changed). Without a leading server, Lia writes the reply (the
+  model's text). Tools marked `lia/first` run first; a budget of 60 s without a new model call,
+  an answer cut or empty, ends the turn. One message at a time per person (a lock in memory: one
+  replica).
 - **State** (SQLite in `LIA_DATA_DIR`, `/data` in the image): one memory per person (Home
   Assistant user), whatever the Assist window, like a chatbot (the owner's choice of 08/12): the
   person's last 40 messages, each with its answer, are given back to the model; messages older
@@ -61,7 +67,7 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   An earlier history can be imported once (`python -m lia.import_history <user id>`, JSON lines
   on standard input). The model chosen (logged, not audited).
 - **Settings** (`LIA_*`, secrets in `/run/secrets`): `lia_ha_token`; `LIA_SERVERS`, JSON
-  `{"name": "MCP endpoint URL"}`, one server for now, with its token in the secret
+  `{"name": "MCP endpoint URL"}`, in order, each with its token in the secret
   `lia_<name>_token`; `LIA_CALL_TIMEOUT_SECONDS` (120, one call to a server); `LIA_LLM_MODEL`,
   `LIA_VERTEX_PROJECT_ID`, `LIA_VERTEX_REGION`, `lia_gcp_credentials` (service-account key).
 - **Checks** (from `lia/`): `uv run ruff format --check .`, `uv run ruff check .`,
