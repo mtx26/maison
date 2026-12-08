@@ -246,13 +246,16 @@ services:
     security_opt: ["no-new-privileges:true"]
     image: *postgres-image
     # Daily dump (custom format) checked readable, then renamed; dumps older than 14 days are
-    # deleted only after a successful one. Restore drill: README.md (deploy/backup/restore_drill.sh).
+    # deleted only after a successful one. Each dump waits for PostgreSQL first: started with it
+    # (stack update, server restart), the first dump failed and the next came 24 h later.
+    # Restore drill: README.md (deploy/backup/restore_drill.sh).
     command:
       - sh
       - -c
       - >-
         umask 077; PGPASSWORD="$$(cat "$$PGPASSWORD_FILE")"; export PGPASSWORD;
         while true; do
+        until pg_isready --quiet; do sleep 10; done;
         f="/backups/tempo-$$(date -u +%Y%m%dT%H%M%SZ).dump";
         if pg_dump --format=custom --no-owner --file="$$f.part" "$$PGDATABASE"
         && pg_restore --list "$$f.part" > /dev/null && mv "$$f.part" "$$f";
