@@ -51,6 +51,21 @@ async def test_the_reply_is_spoken_and_its_servers_told(
     assert [e.data for e in events] == [{"servers": ["planner"], "reply": answer}]
 
 
+async def test_the_blocks_come_with_the_reply_for_lia_s_card(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
+) -> None:
+    """The blocks the services show travel in the reply itself (what ``conversation/process``
+    sends, ``ConversationResult.as_dict``): Lia's card draws them under their answer."""
+    block = {"element": "planner-preview", "title": "Aperçu", "text": "avant/après"}
+    answer = {"reply": "D'accord ?", "servers": ["planner"], "display": [block]}
+    aioclient_mock.post(f"{BASE}/v1/conversation", json=answer)
+    result = await conversation.async_converse(
+        hass, "message", None, Context(), language="fr", agent_id=AGENT
+    )
+    speech = result.as_dict()["response"]["speech"]["plain"]
+    assert speech == {"speech": "D'accord ?", "extra_data": {"display": [block]}}
+
+
 async def test_a_reply_without_server_fires_nothing(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, init_integration: MockConfigEntry
 ) -> None:

@@ -99,11 +99,12 @@ To use it, choose « Lia » as the conversation agent of the Assist pipeline.
 
 The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`):
 add a card of type `custom:lia-card` (options `title` and `agent_id`, by default
-`conversation.lia_assistant`). It holds the conversation with Lia's agent (`conversation/process`)
-and shows the replies of Lia from elsewhere too (`lia_reply`). Each display block of a reply is
+`conversation.lia_assistant`). It holds the conversation with Lia's agent (`conversation/process`);
+the display blocks of a reply come with it (the speech's `extra_data.display`). Each block is
 drawn by the element its service's integration defines (`element`, such as Tempo's
 `tempo-plan-preview`), else as its title and text; its actions are buttons that say their words
-(`say`) in the conversation. Until Lia is in
+(`say`) in the conversation, disabled once a new message is sent. The card shows its own
+conversation only (replies given elsewhere, by voice or another person, are not shown). Until Lia is in
 production, Tempo's integration keeps its own agent and its model option; both are removed from
 Tempo once Lia has replaced it (step E7 of the migration).
 Checks (from `homeassistant/`, Linux): `uv run ruff format --check . ../custom_components/lia`,

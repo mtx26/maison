@@ -106,7 +106,12 @@ class LiaConversationEntity(conversation.ConversationEntity):
         chat_log.async_add_assistant_content_without_tools(
             conversation.AssistantContent(agent_id=user_input.agent_id, content=summary)
         )
-        return conversation.async_get_result_from_chat_log(user_input, chat_log)
+        answer = conversation.async_get_result_from_chat_log(user_input, chat_log)
+        if result.get("display"):  # the blocks the services show, for Lia's card
+            answer.response.async_set_speech(
+                summary, extra_data={"display": list(result["display"])}
+            )
+        return answer
 
     @staticmethod
     def _error(

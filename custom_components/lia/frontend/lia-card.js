@@ -1,8 +1,9 @@
-// Lia's card: the conversation with Lia beside what the services show (display blocks).
+// Lia's card: the conversation with Lia and what the services show in it (display blocks).
 // Lia knows no service: a block is drawn by the element its service's integration defines
-// (block.element), else by its text; an action says its words in the conversation.
-// Messages go through Assist (conversation/process, Lia's agent); the replies of Lia, from this
-// card or elsewhere, arrive with the event lia_reply (servers, reply with its display).
+// (block.element), else by its text; an action says its words in the conversation (the actions
+// of earlier replies are disabled once a new message is sent).
+// Messages go through Assist (conversation/process, Lia's agent); a reply's blocks come with it
+// (speech extra_data.display).
 
 const DEFAULT_AGENT = "conversation.lia_assistant";
 
@@ -11,55 +12,25 @@ class LiaCard extends HTMLElement {
     this._config = { agent_id: DEFAULT_AGENT, title: "Lia", ...config };
     this._messages = [];
     this._conversationId = null;
-    this._waiting = 0;
-    this._pending = [];
+    this._elements = [];
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._build();
   }
 
   set hass(hass) {
-    const first = !this._hass;
     this._hass = hass;
-    for (const element of this.shadowRoot.querySelectorAll(".block > :not(.text)")) {
-      element.hass = hass;
-    }
-    if (first) this._subscribe();
+    for (const element of this._elements) element.hass = hass;
   }
 
   getCardSize() {
     return 6;
   }
 
-  disconnectedCallback() {
-    if (this._unsubscribe) this._unsubscribe.then((off) => off());
-    this._unsubscribe = null;
-  }
-
-  connectedCallback() {
-    if (this._hass && !this._unsubscribe) this._subscribe();
-  }
-
-  _subscribe() {
-    this._unsubscribe = this._hass.connection.subscribeEvents(
-      (event) => this._replied(event.data || {}),
-      "lia_reply",
-    );
-  }
-
-  _replied(data) {
-    const reply = data.reply || {};
-    if (this._waiting > 0) {
-      this._pending.push(reply); // the answer of this card's message: shown with its speech
-      return;
-    }
-    this._add({ role: "assistant", text: reply.reply || "", display: reply.display || [] });
-  }
-
   async send(text) {
     const said = (text || "").trim();
     if (!said || !this._hass) return;
+    for (const button of this._log.querySelectorAll(".actions button")) button.disabled = true;
     this._add({ role: "user", text: said, display: [] });
-    this._waiting += 1;
     this._setBusy(true);
     try {
       const result = await this._hass.callWS({
@@ -69,14 +40,16 @@ class LiaCard extends HTMLElement {
         conversation_id: this._conversationId,
       });
       this._conversationId = result.conversation_id || this._conversationId;
-      const speech = result.response?.speech?.plain?.speech || "";
-      const reply = this._pending.shift();
-      this._add({ role: "assistant", text: speech, display: reply?.display || [] });
+      const plain = result.response?.speech?.plain || {};
+      this._add({
+        role: "assistant",
+        text: plain.speech || "",
+        display: plain.extra_data?.display || [],
+      });
     } catch (err) {
       this._add({ role: "error", text: `Lia : ${err?.message || err}`, display: [] });
     } finally {
-      this._waiting -= 1;
-      this._setBusy(this._waiting > 0);
+      this._setBusy(false);
     }
   }
 
@@ -110,6 +83,7 @@ class LiaCard extends HTMLElement {
       const element = document.createElement(block.element);
       element.hass = this._hass;
       element.block = block;
+      this._elements.push(element);
       box.append(element);
     } else {
       const text = document.createElement("div");
