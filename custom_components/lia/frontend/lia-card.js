@@ -101,6 +101,12 @@ class LiaCard extends HTMLElement {
     return 6;
   }
 
+  // A panel view (a dashboard of Lia alone) gives the card its whole height: the messages
+  // scroll inside it, the field stays at the bottom.
+  set layout(layout) {
+    this.toggleAttribute("panel", layout === "panel");
+  }
+
   // The card picker (« Ajouter une carte ») adds it with this configuration and edits it with
   // Home Assistant's own form.
   static getStubConfig() {
@@ -231,6 +237,8 @@ class LiaCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
+        :host([panel]) { height: 100%; }
+        :host([panel]) .log { min-height: 0; contain: size; }
         ha-card, .card { display: flex; flex-direction: column; height: 100%; min-height: 320px;
           background: var(--ha-card-background, var(--card-background-color, #fff));
           color: var(--primary-text-color); border-radius: var(--ha-card-border-radius, 12px);

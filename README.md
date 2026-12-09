@@ -125,7 +125,9 @@ offers them instead of a commit. The `lia-vX.Y.Z` tags are those of Lia's image.
 The integration also serves Lia's card, loaded on every dashboard (`/lia_static/lia-card.js`, no
 resource to declare): « Lia » in the card picker (*Add card*), or `type: custom:lia-card`
 (options `title` and `agent_id`, by default `conversation.lia_assistant`, also in the card's
-visual editor). It holds the conversation with Lia's agent (`conversation/process`);
+visual editor). Alone in a *Panel* view (for example a « Lia » dashboard), it takes the
+screen's height: its messages scroll inside it, the last one shown, and the field stays at the
+bottom. It holds the conversation with Lia's agent (`conversation/process`);
 the display blocks of a reply come with it (the speech's `extra_data.display`). Each block is
 drawn by the element its service's integration defines (`element`, such as Tempo's
 `tempo-plan-preview`), else as its title and text; its actions are buttons that say their words
