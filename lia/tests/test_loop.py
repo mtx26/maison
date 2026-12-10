@@ -5,7 +5,14 @@ from typing import Any
 
 import pytest
 
-from lia.loop import LLMUnavailableError, ModelTurn, ToolCall, ToolLoopAssistant
+from lia.loop import (
+    CONVERSATION_BUDGET_SECONDS,
+    MIN_CALL_SECONDS,
+    LLMUnavailableError,
+    ModelTurn,
+    ToolCall,
+    ToolLoopAssistant,
+)
 from tests.scripted import ScriptedChat, calls, says
 
 
@@ -89,7 +96,7 @@ def test_an_unusable_answer_interrupts(answer: ModelTurn, reason: str) -> None:
 
 
 def test_out_of_time_interrupts_without_asking_the_model() -> None:
-    times = iter([0.0, 0.0, 58.0])
+    times = iter([0.0, 0.0, CONVERSATION_BUDGET_SECONDS - MIN_CALL_SECONDS + 1])
     chat = ScriptedChat(calls(("list_places", {})))
     turn = MemoryTurn()
     reply = run(chat, turn, clock=lambda: next(times))

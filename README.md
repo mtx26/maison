@@ -62,7 +62,7 @@ ARCHITECTURE.md §2). Not deployed yet: the production conversation still runs i
   the model's text (`end_turn`) or an interruption (`interrupt_turn`), writing the reply; another
   server with these tools is left out. The tools of the other servers are plain calls (a result's
   `_meta` `lia/changed`: something changed). Without a leading server, Lia writes the reply (the
-  model's text). Tools marked `lia/first` run first; a budget of 60 s without a new model call,
+  model's text). Tools marked `lia/first` run first; a budget of 90 s without a new model call,
   an answer cut or empty, ends the turn. One message at a time per person (a lock in memory: one
   replica).
   `changed`: the leading server's reply says so, or a plain call did (its `_meta` `lia/changed`).
